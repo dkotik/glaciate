@@ -22,8 +22,8 @@ func TestInflate(t *testing.T) {
 		ctx,
 		destination,
 		filepath.Join("testdata", "loremipsum.txt"),
-		WithShardSize(991),
-		// WithShardSize(64),
+		WithShardSize(64),
+		// WithShardSize(1),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -31,6 +31,9 @@ func TestInflate(t *testing.T) {
 
 	index, err := NewIndex(ctx, destination)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err = index.Normalize(); err != nil {
 		t.Fatal(err)
 	}
 	if len(index) != 1 {

@@ -21,22 +21,14 @@ func Restore(ctx context.Context, w io.Writer, f *File) (err error) {
 	}
 
 	batches := make([][]*Shard, f.Batches)
-	lastBatch := int(f.Batches - 1)
 	batch := 0
 	for _, shard := range f.Shards {
 		if shard.Error != "" {
 			continue
 		}
 		batch = int(shard.Tag.ShardBatch)
-		if batch > lastBatch {
-			// TODO: fix
-			// panic(fmt.Sprintf("%+v", shard.Tag))
-			return fmt.Errorf("batch %d out of maximum range of %d", batch, lastBatch)
-			// break
-		}
 		batches[batch] = append(batches[batch], shard)
 	}
-	// panic(fmt.Sprintf("%+v", batches))
 
 	quorum := int(f.Quorum)
 	available := 0

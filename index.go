@@ -122,13 +122,14 @@ func (i Index) Normalize() (err error) {
 		})
 
 		f.Batches = uint16(math.Ceil(
-			float64(f.Size)/float64(shardSize*int64(f.Quorum)),
-		)) + 1
+			float64(f.Size) / float64(shardSize*int64(f.Quorum)),
+		))
 		f.Padding = uint64(f.Batches)*uint64(f.Quorum)*uint64(shardSize) - f.Size
 
 		// validate file
 		batch := make(map[uint8]uint32)
 		currentBatch := uint16(0)
+		lastBatch := f.Batches - 1
 		quorum := int(f.Quorum)
 		knownSum := uint32(0)
 		ok := false
@@ -136,6 +137,7 @@ func (i Index) Normalize() (err error) {
 			if shard.Error != "" {
 				continue // do not consider data from corrupt shards
 			}
+
 			if shard.Tag.ShardBatch != currentBatch {
 				if len(batch) < quorum {
 					f.Error = fmt.Sprintf("batch %d has %d recoverable shards instead of %d required", currentBatch, len(batch), quorum)
@@ -148,6 +150,7 @@ func (i Index) Normalize() (err error) {
 				}
 				batch = make(map[uint8]uint32) // reset
 			}
+
 			if knownSum, ok = batch[shard.Tag.ShardOrder]; ok {
 				if shard.CastagnoliSum == knownSum {
 					shard.Error = "duplicate shard"
@@ -156,6 +159,10 @@ func (i Index) Normalize() (err error) {
 				}
 			} else {
 				batch[shard.Tag.ShardOrder] = shard.CastagnoliSum
+			}
+
+			if shard.ShardBatch > lastBatch {
+				shard.Error = "batch number exceeds the maximum possible"
 			}
 		}
 		if currentBatch+1 < f.Batches {

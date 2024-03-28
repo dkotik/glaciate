@@ -143,7 +143,6 @@ func NewSequentialTagger(t Tag, shardLimit uint8) Tagger {
 }
 
 func (t *sequentialTagger) Bytes() []byte {
-	// log.Printf("tag shard %d.%d", t.tag.ShardBatch, t.tag.ShardOrder)
 	return t.encoded
 }
 

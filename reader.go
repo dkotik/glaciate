@@ -69,7 +69,7 @@ func (r *Reader) NextShard(ctx context.Context, w io.Writer) (s *Shard, err erro
 	if n < TagSize+TagBytesForCRC {
 		return s, ErrShardTooSmall
 	}
-	s.Size += int64(n)
+	s.Size += int64(n) - TagSize - TagBytesForCRC
 	r.shardCRC.Reset()
 	s.CastagnoliSum = binary.BigEndian.Uint32(r.buffer[:TagBytesForCRC])
 	if _, werr = r.shardCRC.Write(r.buffer[TagBytesForCRC:n]); werr != nil {
