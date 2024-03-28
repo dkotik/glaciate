@@ -30,6 +30,7 @@ func Restore(ctx context.Context, w io.Writer, f *File) (err error) {
 		batch = int(shard.Tag.ShardBatch)
 		if batch > lastBatch {
 			// TODO: fix
+			// panic(fmt.Sprintf("%+v", shard.Tag))
 			return fmt.Errorf("batch %d out of maximum range of %d", batch, lastBatch)
 			// break
 		}

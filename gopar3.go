@@ -33,10 +33,13 @@ func Inflate(
 	ctx context.Context,
 	destination string,
 	source string,
-	shardQuorum uint8,
-	shardParity uint8,
-	shardSize int,
+	withOptions ...Option,
 ) (err error) {
+	options, err := newOptions(withOptions...)
+	if err != nil {
+		return err
+	}
+
 	f, err := os.Stat(source)
 	if err != nil {
 		return err
@@ -54,20 +57,20 @@ func Inflate(
 
 	var (
 		l = &BatchLoader{
-			Quorum:    int(shardQuorum),
-			Shards:    int(shardQuorum + shardParity),
-			ShardSize: shardSize,
+			Quorum:    int(options.QuorumShards),
+			Shards:    int(options.QuorumShards + options.RedundantShards),
+			ShardSize: options.ShardSize,
 		}
 	)
 	rs, err := reedsolomon.New(
 		l.Quorum, l.Shards-l.Quorum,
-		reedsolomon.WithAutoGoroutines(shardSize),
+		reedsolomon.WithAutoGoroutines(options.ShardSize),
 	)
 	if err != nil {
 		return err
 	}
 
-	tag, err := NewTag(ctx, r, shardQuorum)
+	tag, err := NewTag(ctx, r, options.QuorumShards)
 	if err != nil {
 		return err
 	}
@@ -78,7 +81,7 @@ func Inflate(
 	var w io.Writer
 	{ // create io.Writer
 		f, err = os.Stat(destination)
-		if err == os.ErrNotExist {
+		if errors.Is(err, os.ErrNotExist) {
 			w, err = os.Create(destination)
 			if err != nil {
 				return err
@@ -136,11 +139,11 @@ func Inflate(
 		return nil
 	})
 
-	wtlm, err := telomeres.NewEncoder(w, 5)
+	wtlm, err := telomeres.NewEncoder(w, options.Telomeres)
 	if err != nil {
 		return err
 	}
-	shardWriter, err := NewWriter(wtlm, NewSequentialTagger(tag, shardQuorum+shardParity))
+	shardWriter, err := NewWriter(wtlm, NewSequentialTagger(tag, options.QuorumShards+options.RedundantShards))
 	if err != nil {
 		return err
 	}

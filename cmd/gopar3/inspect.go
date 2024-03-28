@@ -13,12 +13,18 @@ func commandInspect(ctx *cli.Context) (err error) {
 	if len(sources) == 0 {
 		return cli.ShowSubcommandHelp(ctx)
 	}
-	index, err := gopar3.NewIndex(ctx.Context, sources...)
-	if err != nil {
-		return err
-	}
-	encoder := json.NewEncoder(os.Stdout)
-	encoder.SetEscapeHTML(false)
-	encoder.SetIndent("", "  ")
-	return encoder.Encode(index)
+	return bindToOperatingSystemSignalContext(
+		ctx.Context,
+		func() error {
+			index, err := gopar3.NewIndex(ctx.Context, sources...)
+			if err != nil {
+				return err
+			}
+			encoder := json.NewEncoder(os.Stdout)
+			encoder.SetEscapeHTML(false)
+			encoder.SetIndent("", "  ")
+			return encoder.Encode(index)
+		},
+		func() error { return nil },
+	)
 }

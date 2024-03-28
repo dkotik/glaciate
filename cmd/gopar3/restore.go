@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 
@@ -14,6 +15,7 @@ func commandRestore(cliCtx *cli.Context) (err error) {
 		return cli.ShowSubcommandHelp(cliCtx)
 	}
 
+	// TODO: apply bindToOperatingSystemSignalContext here?
 	index, err := gopar3.NewIndex(cliCtx.Context, sources...)
 	if err != nil {
 		return err
@@ -28,7 +30,15 @@ func commandRestore(cliCtx *cli.Context) (err error) {
 		if err != nil {
 			return err
 		}
-		err = errors.Join(gopar3.Restore(cliCtx.Context, w, file), w.Close())
+		if err = bindToOperatingSystemSignalContext(
+			context.Background(),
+			func() error {
+				return gopar3.Restore(cliCtx.Context, w, file)
+			},
+			func() error { return w.Close() },
+		); err != nil {
+			return err
+		}
 		break
 	}
 

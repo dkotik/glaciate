@@ -28,8 +28,9 @@ func main() {
 				Flags: []cli.Flag{
 					flagOutput,
 					flagQuorum,
-					flagParity,
+					flagRedundancy,
 					flagSize,
+					flagTelomeres,
 				},
 				Action: commandInflate,
 			},

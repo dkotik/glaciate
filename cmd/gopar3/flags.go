@@ -1,6 +1,12 @@
 package main
 
 import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/dkotik/gopar3"
 	"github.com/urfave/cli/v2"
 )
 
@@ -17,6 +23,13 @@ var (
 		Usage:   "`destination` for created files",
 	}
 
+	flagTelomeres = &cli.UintFlag{
+		Name:    "telomeres",
+		Aliases: []string{"t"},
+		Value:   11,
+		Usage:   "`number` of telomere bytes \":\" that protect each data shard",
+	}
+
 	flagQuorum = &cli.UintFlag{
 		Name:    "quorum",
 		Aliases: []string{"q"},
@@ -24,11 +37,11 @@ var (
 		Usage:   "`number` of intact shards required for restoration",
 	}
 
-	flagParity = &cli.UintFlag{
-		Name:    "parity",
-		Aliases: []string{"p"},
-		Value:   3,
-		Usage:   "`number` of parity shards",
+	flagRedundancy = &cli.StringFlag{
+		Name:    "redundancy",
+		Aliases: []string{"r"},
+		Value:   "20%",
+		Usage:   "number of redudant shards to create or percentage of quorum shards rounded up",
 	}
 
 	flagSize = &cli.UintFlag{
@@ -38,3 +51,22 @@ var (
 		Usage:   "size of each shard in `bytes` without the metadata",
 	}
 )
+
+func getRedundancyOption(ctx *cli.Context) (gopar3.Option, error) {
+	redundancy := strings.TrimSpace(ctx.String("redundancy"))
+	if len(redundancy) == 0 {
+		return nil, errors.New("redundancy is not set")
+	}
+	if last := len(redundancy) - 1; redundancy[last] == '%' {
+		percent, err := strconv.Atoi(redundancy[:last])
+		if err != nil || percent < 1 {
+			return nil, fmt.Errorf("cannot parse redundancy percentage %q: %w", redundancy, err)
+		}
+		return gopar3.WithRedundancy(1.0 + float64(percent)), nil
+	}
+	number, err := strconv.Atoi(redundancy)
+	if err != nil || number < 1 || number > 254 {
+		return nil, fmt.Errorf("cannot parse redundancy percentage %q: %w", redundancy, err)
+	}
+	return gopar3.WithRedundantShards(uint8(number)), nil
+}
