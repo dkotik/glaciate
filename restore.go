@@ -71,14 +71,6 @@ func Restore(ctx context.Context, w io.Writer, f *File) (err error) {
 				if err != nil {
 					return err
 				}
-
-				// fmt.Printf("%d -------------------------------\n", len(shards[i]))
-				// fmt.Println(string(shards[i]))
-				// if len(shards[i]) == 0 {
-				// 	// od -j 1024 -N 16
-				// 	fmt.Printf("check range: od -j %d -N %d", shard.CursorStart, shard.CursorEnd-shard.CursorStart)
-				// 	panic("loaded an empty shard without an error")
-				// }
 			}
 
 			select {

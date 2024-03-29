@@ -1,4 +1,4 @@
-# GoPar3: File Integrity for the Paranoid
+# GoPar3: File Armor for the Paranoid
 
 Protect data from partial loss or corruption.
 

@@ -8,6 +8,7 @@ import (
 	"hash/crc32"
 	"io"
 	"math"
+	"sync"
 )
 
 const (
@@ -80,6 +81,8 @@ func NewTagFromBytes(b []byte) Tag {
 		SourceSize: binary.BigEndian.Uint64(
 			b[TagBeginSourceSize:TagEndSourceSize],
 		),
+		// A single byte doesn't have any endianness,
+		// endianness is a property of a sequence of bytes.
 		ShardQuorum: b[TagBeginShardQuorum],
 		ShardOrder:  b[TagBeginShardOrder],
 		ShardBatch: binary.BigEndian.Uint16(
@@ -122,6 +125,8 @@ func (t Tag) String() string {
 
 type Tagger interface {
 	Bytes() []byte
+	Batch() uint16 // TODO: combine Batch and Shard to reduce mutext locks for NewSynchronousTagger
+	Shard() uint8
 	Next() error
 }
 
@@ -134,6 +139,9 @@ type sequentialTagger struct {
 // NewSequentialTagger prepares a tagger that increments
 // shard counter to the limit. Then, it sets the shard counter
 // to zero and increments shard batch counter.
+//
+// Always wrap with NewSynchronousTagger when tagging
+// syncronously.
 func NewSequentialTagger(t Tag, shardLimit uint8) Tagger {
 	return &sequentialTagger{
 		encoded:    t.Bytes(),
@@ -144,6 +152,16 @@ func NewSequentialTagger(t Tag, shardLimit uint8) Tagger {
 
 func (t *sequentialTagger) Bytes() []byte {
 	return t.encoded
+}
+
+func (t *sequentialTagger) Batch() uint16 {
+	return binary.BigEndian.Uint16(
+		t.encoded[TagBeginShardBatch:TagEndShardBatch],
+	)
+}
+
+func (t *sequentialTagger) Shard() uint8 {
+	return t.encoded[TagBeginShardOrder]
 }
 
 func (t *sequentialTagger) Next() error {
@@ -173,12 +191,25 @@ type latteralTagger struct {
 // NewLateralTagger prepares a tagger that increments
 // shard batch counter. Useful for writing data into
 // separate shard files.
+//
+// Always wrap with NewSynchronousTagger when tagging
+// syncronously.
 func NewLateralTagger(t Tag) Tagger {
 	return &latteralTagger{tag: t}
 }
 
 func (t *latteralTagger) Bytes() []byte {
 	return t.encoded
+}
+
+func (t *latteralTagger) Batch() uint16 {
+	return binary.BigEndian.Uint16(
+		t.encoded[TagBeginShardBatch:TagEndShardBatch],
+	)
+}
+
+func (t *latteralTagger) Shard() uint8 {
+	return t.encoded[TagBeginShardOrder]
 }
 
 func (t *latteralTagger) Next() error {
@@ -191,4 +222,42 @@ func (t *latteralTagger) Next() error {
 		t.tag.ShardBatch,
 	)
 	return nil
+}
+
+type synchronousTagger struct {
+	Tagger
+	mu *sync.Mutex
+}
+
+// NewSynchronousTagger protects another tagger with
+// a mutual exclusion lock for safe concurrent operations.
+func NewSynchronousTagger(wrap Tagger) Tagger {
+	return &synchronousTagger{
+		Tagger: wrap,
+		mu:     &sync.Mutex{},
+	}
+}
+
+func (t *synchronousTagger) Bytes() []byte {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.Tagger.Bytes()
+}
+
+func (t *synchronousTagger) Batch() uint16 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.Tagger.Batch()
+}
+
+func (t *synchronousTagger) Shard() uint8 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.Tagger.Shard()
+}
+
+func (t *synchronousTagger) Next() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.Tagger.Next()
 }

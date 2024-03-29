@@ -164,9 +164,15 @@ func (i Index) Normalize() (err error) {
 			if shard.ShardBatch > lastBatch {
 				shard.Error = "batch number exceeds the maximum possible"
 			}
+
+			// if shard.Error == "" {
+			// 	fmt.Println("Accepted shard:", shard.Tag)
+			// } else {
+			// 	fmt.Println("Rejected shard:", shard.Tag, shard.Error)
+			// }
 		}
-		if currentBatch+1 < f.Batches {
-			f.Error = fmt.Sprintf("there are only %d recoverable batches out of %d required for restoration", currentBatch+1, f.Batches)
+		if len(f.Shards) < int(f.Batches) {
+			f.Error = fmt.Sprintf("there are %d recoverable batches out of %d required for restoration", len(f.Shards), f.Batches)
 		}
 		// panic(f.Batches)
 	}
