@@ -4,9 +4,86 @@ import (
 	"hash"
 	"hash/crc32"
 	"io"
+	"os"
 
 	"github.com/dkotik/gopar3/telomeres"
 )
+
+// ShardWriter streams data shards with appended check sum and tag.
+type ShardWriter struct {
+	*telomeres.Encoder
+	Tagger Tagger
+	Hash   hash.Hash32
+}
+
+// NewShardWriter creates the destination file and prepares a writer.
+func NewShardWriter(
+	destination string,
+	telomereCount int,
+	tagger Tagger,
+) (w *ShardWriter, closer func() error, err error) {
+	f, err := os.Create(destination)
+	if err != nil {
+		return nil, nil, err
+	}
+	tlm, err := telomeres.NewEncoder(f, telomereCount)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &ShardWriter{
+		Encoder: tlm,
+		Tagger:  tagger,
+		Hash:    crc32.New(castagnoliTable),
+	}, f.Close, nil
+}
+
+// Stream writes shards until the channel is closed. Prepends check sum
+// and tag to each shard, and appends a telomere sequence.
+func (w *ShardWriter) Stream(shards <-chan []byte) (err error) {
+	var n int
+	for shard := range shards {
+		{ // write checksum
+			w.Hash.Reset()
+			_, err = w.Hash.Write(w.Tagger.Bytes())
+			if err != nil {
+				return err
+			}
+			_, err = w.Hash.Write(shard)
+			if err != nil {
+				return err
+			}
+			n, err = w.Write(w.Hash.Sum(nil))
+			if err != nil {
+				return err
+			}
+			if n != TagBytesForCRC {
+				return io.ErrShortWrite
+			}
+		}
+		{ // write tag
+			n, err = w.Write(w.Tagger.Bytes())
+			if err != nil {
+				return err
+			}
+			if n != TagSize {
+				return io.ErrShortWrite
+			}
+		}
+
+		n, err = w.Write(shard)
+		if err != nil {
+			return err
+		}
+		if n != len(shard) {
+			return io.ErrShortWrite
+		}
+		if _, err = w.Cut(); err != nil {
+			return err
+		}
+		w.Tagger.Next()
+	}
+	return nil
+}
 
 type writer struct {
 	encoder *telomeres.Encoder
@@ -14,6 +91,7 @@ type writer struct {
 	crc     hash.Hash32
 }
 
+// TODO: deprecate
 func NewWriter(w *telomeres.Encoder, t Tagger) (io.Writer, error) {
 	if _, err := w.Cut(); err != nil {
 		return nil, err
@@ -25,9 +103,6 @@ func NewWriter(w *telomeres.Encoder, t Tagger) (io.Writer, error) {
 	}, nil
 }
 
-// Write writes a Castagnoli sum, a shard tag, followed by given bytes
-// to the [telomeres.Encoder]. Ends with a telomere sequence to designate
-// the end of the shard.
 func (w *writer) Write(b []byte) (n int, err error) {
 	{ // write checksum
 		w.crc.Reset()

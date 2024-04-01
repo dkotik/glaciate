@@ -195,7 +195,10 @@ type latteralTagger struct {
 // Always wrap with NewSynchronousTagger when tagging
 // syncronously.
 func NewLateralTagger(t Tag) Tagger {
-	return &latteralTagger{tag: t}
+	return &latteralTagger{
+		encoded: t.Bytes(),
+		tag:     t,
+	}
 }
 
 func (t *latteralTagger) Bytes() []byte {

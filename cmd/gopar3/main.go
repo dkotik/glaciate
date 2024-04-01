@@ -21,6 +21,20 @@ func main() {
 		Usage: "(Alpha) protect data from partial loss or corruption",
 		Commands: []*cli.Command{
 			{
+				Name:      "split",
+				Aliases:   []string{"s"},
+				Usage:     "break input files into pieces, only a quorum of which is needed to recover each original file",
+				ArgsUsage: "[...FILES]",
+				Flags: []cli.Flag{
+					flagOutput,
+					flagQuorum,
+					flagRedundancy,
+					flagSize,
+					flagTelomeres,
+				},
+				Action: commandSplit,
+			},
+			{
 				Name:      "inflate",
 				Aliases:   []string{"i"},
 				Usage:     "one output file for each input file",

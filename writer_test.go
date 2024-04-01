@@ -52,15 +52,22 @@ func TestWriteShardsWithTagAndChecksum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w, err := NewWriter(tlm, NewSequentialTagger(Tag{}, 5))
-	if err != nil {
-		t.Fatal(err)
+	sw := &ShardWriter{
+		Encoder: tlm,
+		Tagger:  NewSequentialTagger(Tag{}, 5),
+		Hash:    crc32.New(castagnoliTable),
 	}
 
-	for _, tc := range testCases {
-		if _, err = w.Write([]byte(tc)); err != nil {
-			t.Fatal(err)
+	shards := make(chan []byte, 2)
+	go func() {
+		defer close(shards)
+		for _, tc := range testCases {
+			shards <- []byte(tc)
 		}
+	}()
+
+	if err = sw.Stream(shards); err != nil {
+		t.Fatal(err)
 	}
 
 	t.Logf("%q", b.String())

@@ -146,7 +146,7 @@ func Scatter(
 }
 
 func writeIndividualShard(destination string, shard []byte, t Tagger, telomereBytes int) (err error) {
-	defer fmt.Println("wrote:", err, destination)
+	// defer fmt.Println("wrote:", err, destination)
 	var w io.WriteCloser
 	f, err := os.Stat(destination)
 	if errors.Is(err, os.ErrNotExist) {
