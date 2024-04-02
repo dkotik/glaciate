@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/dkotik/gopar3/telomeres"
 	"github.com/klauspost/reedsolomon"
 	"golang.org/x/sync/errgroup"
 )
@@ -63,31 +62,6 @@ func Inflate(
 		return err
 	}
 
-	var w io.WriteCloser
-	{ // create io.Writer
-		f, err = os.Stat(destination)
-		if errors.Is(err, os.ErrNotExist) {
-			w, err = os.Create(destination)
-			if err != nil {
-				return err
-			}
-			defer w.Close() // TODO: check err
-		} else if err == nil && f.IsDir() {
-			ext := filepath.Ext(source)
-			base := strings.TrimSuffix(filepath.Base(source), ext)
-			w, err = os.Create(filepath.Join(
-				destination,
-				fmt.Sprintf(`%s%x%s.gopar3`, base, tag.SourceCRC, ext),
-			))
-			if err != nil {
-				return err
-			}
-			defer w.Close() // TODO: check err
-		} else {
-			return err
-		}
-	}
-
 	wg, ctx := errgroup.WithContext(ctx)
 	batches := make(chan [][]byte, 4)
 	wg.Go(func() (err error) {
@@ -126,18 +100,40 @@ func Inflate(
 		return nil
 	})
 
-	wtlm, err := telomeres.NewEncoder(w, options.Telomeres)
-	if err != nil {
-		return err
-	}
-	shardWriter, err := NewWriter(wtlm, NewSequentialTagger(tag, options.QuorumShards+options.RedundantShards))
-	if err != nil {
-		return err
-	}
 	wg.Go(func() (err error) {
+		d, err := os.Stat(destination)
+		if err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		} else if d.IsDir() {
+			ext := filepath.Ext(source)
+			base := strings.TrimSuffix(filepath.Base(source), ext)
+			destination = filepath.Join(
+				destination,
+				fmt.Sprintf(`%s%x%s.gopar3`, base, tag.SourceCRC, ext),
+			)
+		}
+
+		tagger := NewSequentialTagger(tag, options.QuorumShards+options.RedundantShards)
+		w, closer, err := NewShardWriter(
+			destination,
+			options.Telomeres,
+			tagger,
+		)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			err = errors.Join(err, closer())
+		}()
+
 		for batch := range batchesWithParity {
 			for _, shard := range batch {
-				if _, err = shardWriter.Write(shard); err != nil {
+				if err = w.Write(tagger.Bytes(), shard); err != nil {
+					return err
+				}
+				if err = tagger.Next(); err != nil {
 					return err
 				}
 			}

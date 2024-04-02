@@ -111,6 +111,14 @@ func (t Tag) Bytes() (b []byte) {
 	return b
 }
 
+// Batches returns the total number of batches given a certain
+// shard size.
+func (t Tag) Batches(ofShardSize int64) uint16 {
+	return uint16(math.Ceil(
+		float64(t.SourceSize) / float64(ofShardSize*int64(t.ShardQuorum)),
+	))
+}
+
 // String returns formatted tag for easy human recognition or logging.
 func (t Tag) String() string {
 	return fmt.Sprintf(

@@ -22,7 +22,6 @@ func main() {
 		Commands: []*cli.Command{
 			{
 				Name:      "split",
-				Aliases:   []string{"s"},
 				Usage:     "break input files into pieces, only a quorum of which is needed to recover each original file",
 				ArgsUsage: "[...FILES]",
 				Flags: []cli.Flag{
@@ -36,7 +35,6 @@ func main() {
 			},
 			{
 				Name:      "inflate",
-				Aliases:   []string{"i"},
 				Usage:     "one output file for each input file",
 				ArgsUsage: "[...FILES]",
 				Flags: []cli.Flag{
@@ -47,6 +45,19 @@ func main() {
 					flagTelomeres,
 				},
 				Action: commandInflate,
+			},
+			{
+				Name:      "scatter",
+				Usage:     "break input files into individual shards, one per file",
+				ArgsUsage: "[...FILES]",
+				Flags: []cli.Flag{
+					flagOutput,
+					flagQuorum,
+					flagRedundancy,
+					flagSize,
+					flagTelomeres,
+				},
+				Action: commandScatter,
 			},
 			{
 				Name:      "inspect",
@@ -63,7 +74,6 @@ func main() {
 			},
 			{
 				Name:      "restore",
-				Aliases:   []string{"r"},
 				Usage:     "recover original files from shards kept in source files",
 				ArgsUsage: "[...FILES]",
 				Flags:     []cli.Flag{},
@@ -71,7 +81,6 @@ func main() {
 			},
 			{
 				Name:      "checksum",
-				Aliases:   []string{"m"},
 				Usage:     "output a Castagnoli check sum for each source file",
 				ArgsUsage: "[...FILES]",
 				Flags:     []cli.Flag{},

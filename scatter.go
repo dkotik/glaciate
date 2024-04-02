@@ -7,10 +7,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
-	"github.com/dkotik/gopar3/telomeres"
 	"github.com/klauspost/reedsolomon"
 	"golang.org/x/sync/errgroup"
 )
@@ -41,7 +39,7 @@ func Scatter(
 		return err
 	}
 	if f.IsDir() {
-		return errors.New("cannot scatter a directory")
+		return errors.New("cannot inflate a directory")
 	}
 	r, err := os.Open(source)
 	if err != nil {
@@ -75,7 +73,6 @@ func Scatter(
 	}
 
 	wg, ctx := errgroup.WithContext(ctx)
-	wg.SetLimit(min(runtime.NumCPU(), 4))
 	batches := make(chan [][]byte, 4)
 	wg.Go(func() (err error) {
 		defer close(batches)
@@ -113,62 +110,72 @@ func Scatter(
 		return nil
 	})
 
+	splitShards := make([]chan []byte, l.Shards)
+	for i := range splitShards {
+		splitShards[i] = make(chan []byte, 4)
+	}
+	wg.Go(func() (err error) {
+		for batch := range batchesWithParity {
+			for i, shard := range batch {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case splitShards[i] <- shard:
+				}
+			}
+		}
+
+		for i := range splitShards {
+			close(splitShards[i])
+		}
+		return nil
+	})
+
 	ext := filepath.Ext(source)
 	base := strings.TrimSuffix(filepath.Base(source), ext)
-	tagger := NewSynchronousTagger(NewSequentialTagger(tag, options.QuorumShards+options.RedundantShards))
-	for _ = range runtime.NumCPU() {
-		// the loop will block while earlier wg tasks run
-		// and will max out to NumCPU as soon they are finished
+	lastBatch := tag.Batches(int64(options.ShardSize)) - 1
+	for i := range splitShards {
+		i := i
 		wg.Go(func() (err error) {
-			for batch := range batchesWithParity {
-				for _, shard := range batch {
-					to := filepath.Join(
+			splitTag := tag
+			splitTag.ShardOrder = uint8(i)
+			for shard := range splitShards[i] {
+				if err = writeOneShard(
+					filepath.Join(
 						destination,
-						fmt.Sprintf(`%s%x-%d-%d%s.gopar3`,
-							base, tag.SourceCRC,
-							tagger.Batch(),
-							tagger.Shard(),
-							ext),
-					)
-					if err = writeIndividualShard(
-						to, shard, tagger, options.Telomeres,
-					); err != nil {
-						return err
-					}
+						fmt.Sprintf(
+							`%s%x%s.%dof%dof%d.gopar3`,
+							base,
+							tag.SourceCRC,
+							ext,
+							i, splitTag.ShardBatch, lastBatch,
+						),
+					),
+					splitTag.Bytes(),
+					shard,
+					options.Telomeres,
+				); err != nil {
+					return err
 				}
+				splitTag.ShardBatch++
 			}
 			return nil
 		})
 	}
-	// tagger.Next()
-	// panic(tagger.Shard())
 	return wg.Wait()
 }
 
-func writeIndividualShard(destination string, shard []byte, t Tagger, telomereBytes int) (err error) {
-	// defer fmt.Println("wrote:", err, destination)
-	var w io.WriteCloser
-	f, err := os.Stat(destination)
-	if errors.Is(err, os.ErrNotExist) {
-		w, err = os.Create(destination)
-		if err != nil {
-			return err
-		}
-		defer w.Close() // TODO: check err
-	} else if err == nil && f.IsDir() {
-		return fmt.Errorf("shard destination is a directory: %s", destination)
-	} else {
-		return err
-	}
-
-	wtlm, err := telomeres.NewEncoder(w, telomereBytes)
+func writeOneShard(destination string, tag, shard []byte, telomereCount int) (err error) {
+	w, closer, err := NewShardWriter(
+		destination,
+		telomereCount,
+		nil,
+	)
 	if err != nil {
 		return err
 	}
-	shardWriter, err := NewWriter(wtlm, t)
-	if err != nil {
-		return err
-	}
-	_, err = shardWriter.Write(shard)
-	return err
+	defer func() {
+		err = errors.Join(err, closer())
+	}()
+	return w.Write(tag, shard)
 }

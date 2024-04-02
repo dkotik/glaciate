@@ -77,7 +77,6 @@ func Split(
 		for {
 			batch, _, err = l.Load(r)
 			if err != nil {
-				// panic(fmt.Sprintf("%+v", batch))
 				if err == io.EOF {
 					return nil
 				}
@@ -135,7 +134,6 @@ func Split(
 		wg.Go(func() (err error) {
 			splitTag := tag
 			splitTag.ShardOrder = uint8(i)
-			// fmt.Println("batch:", splitTag.ShardBatch)
 			w, closer, err := NewShardWriter(
 				filepath.Join(
 					destination,
@@ -151,9 +149,6 @@ func Split(
 				NewLateralTagger(splitTag),
 			)
 			if err != nil {
-				return err
-			}
-			if _, err = w.Cut(); err != nil {
 				return err
 			}
 			defer func() {

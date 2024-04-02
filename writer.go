@@ -11,9 +11,9 @@ import (
 
 // ShardWriter streams data shards with appended check sum and tag.
 type ShardWriter struct {
-	*telomeres.Encoder
-	Tagger Tagger
-	Hash   hash.Hash32
+	Encoder *telomeres.Encoder
+	Tagger  Tagger
+	Hash    hash.Hash32
 }
 
 // NewShardWriter creates the destination file and prepares a writer.
@@ -30,6 +30,9 @@ func NewShardWriter(
 	if err != nil {
 		return nil, nil, err
 	}
+	if _, err = tlm.Cut(); err != nil {
+		return nil, nil, err
+	}
 	return &ShardWriter{
 		Encoder: tlm,
 		Tagger:  tagger,
@@ -37,52 +40,61 @@ func NewShardWriter(
 	}, f.Close, nil
 }
 
-// Stream writes shards until the channel is closed. Prepends check sum
-// and tag to each shard, and appends a telomere sequence.
-func (w *ShardWriter) Stream(shards <-chan []byte) (err error) {
+func (w *ShardWriter) Write(tag, shard []byte) (err error) {
 	var n int
-	for shard := range shards {
-		{ // write checksum
-			w.Hash.Reset()
-			_, err = w.Hash.Write(w.Tagger.Bytes())
-			if err != nil {
-				return err
-			}
-			_, err = w.Hash.Write(shard)
-			if err != nil {
-				return err
-			}
-			n, err = w.Write(w.Hash.Sum(nil))
-			if err != nil {
-				return err
-			}
-			if n != TagBytesForCRC {
-				return io.ErrShortWrite
-			}
-		}
-		{ // write tag
-			n, err = w.Write(w.Tagger.Bytes())
-			if err != nil {
-				return err
-			}
-			if n != TagSize {
-				return io.ErrShortWrite
-			}
-		}
-
-		n, err = w.Write(shard)
+	{ // write checksum
+		w.Hash.Reset()
+		_, err = w.Hash.Write(tag)
 		if err != nil {
 			return err
 		}
-		if n != len(shard) {
-			return io.ErrShortWrite
-		}
-		if _, err = w.Cut(); err != nil {
+		_, err = w.Hash.Write(shard)
+		if err != nil {
 			return err
 		}
-		w.Tagger.Next()
+		n, err = w.Encoder.Write(w.Hash.Sum(nil))
+		if err != nil {
+			return err
+		}
+		if n != TagBytesForCRC {
+			return io.ErrShortWrite
+		}
+	}
+	{ // write tag
+		n, err = w.Encoder.Write(tag)
+		if err != nil {
+			return err
+		}
+		if n != TagSize {
+			return io.ErrShortWrite
+		}
+	}
+
+	n, err = w.Encoder.Write(shard)
+	if err != nil {
+		return err
+	}
+	if n != len(shard) {
+		return io.ErrShortWrite
+	}
+	if _, err = w.Encoder.Cut(); err != nil {
+		return err
 	}
 	return nil
+}
+
+// Stream writes shards until the channel is closed. Prepends check sum
+// and tag to each shard, and appends a telomere sequence.
+func (w *ShardWriter) Stream(shards <-chan []byte) (err error) {
+	for shard := range shards {
+		if err = w.Write(w.Tagger.Bytes(), shard); err != nil {
+			break
+		}
+		if err = w.Tagger.Next(); err != nil {
+			break
+		}
+	}
+	return err
 }
 
 type writer struct {
