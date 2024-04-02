@@ -47,7 +47,7 @@ var (
 	flagSize = &cli.UintFlag{
 		Name:    "size",
 		Aliases: []string{"s"},
-		Value:   64, // TODO: fix
+		Value:   1 << 20, // 1MB
 		Usage:   "size of each shard in `bytes` without the metadata",
 	}
 )
@@ -62,7 +62,7 @@ func getRedundancyOption(ctx *cli.Context) (gopar3.Option, error) {
 		if err != nil || percent < 1 {
 			return nil, fmt.Errorf("cannot parse redundancy percentage %q: %w", redundancy, err)
 		}
-		return gopar3.WithRedundancy(1.0 + float64(percent)), nil
+		return gopar3.WithRedundancy(1.0 + float64(percent)/100), nil
 	}
 	number, err := strconv.Atoi(redundancy)
 	if err != nil || number < 1 || number > 254 {
