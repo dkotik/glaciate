@@ -40,7 +40,7 @@ var (
 	flagRedundancy = &cli.StringFlag{
 		Name:    "redundancy",
 		Aliases: []string{"r"},
-		Value:   "20%",
+		Value:   "35%",
 		Usage:   "number of redudant shards to create or percentage of quorum shards rounded up",
 	}
 

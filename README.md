@@ -1,15 +1,35 @@
-# GoPar3: File Armor for the Paranoid
+# GoPar3: File Armor for the Paranoid (Beta)
 
-Protect data from partial loss or corruption.
+Protect files from partial loss or corruption.
 
-Go implementation of self-healing archive manager with Reed-Solomon error correction inspired by old Par1 and Par2 tools.
+## Usage
 
-## Roadmap to Beta
+```sh
+# Installation:
+go install github.com/dkotik/gopar3/cmd/gopar3@latest
 
-- [ ] Make sure small shard sizes can accommodate the maximum possible number of blocks for large source files
-- [ ] Large shard size currently crashes execution? write a test, fix it.
-- [ ] Deprecate NewSynchronousTagger? see if it is really needed or not.
-- [ ] Add "repair shard" command that will flip bytes until checksum passes.
+# Split a file into multiple shards:
+gopar3 split --redudnancy=80% myfile
+
+# Inflate a file by keeping all the shards together:
+gopar3 inflate --redudnancy=80% myfile
+```
+
+## Why do you need Gopar3?
+
+Around year 2000, the [**Pararchive**](https://en.wikipedia.org/wiki/Parchive) program became popular for protecting files from data degradation in storage or during network transfer when downloading files from [Usenet](https://en.wikipedia.org/wiki/Usenet). It increased file robustness by adding parity data to the file and splitting it into shards. As long as you could gather a certain number of shards, you could restore the original file.
+
+As network and storage reliability increased, **Pararchive** fell out of favor. Almost every common device, network protocol, or backup utility includes error detection and correction in some form today.
+
+You need Gopar3 if you are paranoid regarding the necessity of preserving certain files through the worst possible external damage and hardware failures. Gopar3 adds two more layers that increase the chances of file recovery:
+
+1. Telomeres: same byte repetition sequences that surround data shards and protect the boundary between them.
+2. Polynomial Reed-Solomon recovery codes: additional data that allows the restoration of the original as long as quorum of data shards of available.
+
+## Development Roadmap
+
+- [ ] Make sure small shard sizes can accommodate the maximum possible number of blocks for large source files before starting encoding.
+- [ ] Add "repair shard" command that will flip bytes until checksum passes?
 - [ ] Reap ideas from <https://jacobfilipp.com/arvid-vhs/>
     - > As best as I could figure out, data was stored to tape using Non-Return-to-Zero encoding (according to some Fido7 comments). On the tape itself, files were recorded in sections separated by 5-second blank intervals.
     - > Home-use VHS tapes had worse quality than commercial-grade magnetic tape, so the makers took extra measures to detect and fix errors on tape. (already doing some of this)
@@ -26,3 +46,8 @@ GoPar3 can produce the list of all data shards in given sources. The index infor
 ```sh
 gopar3 inspect encoded-0-0.gopar3 encoded-0-1.gopar3 > index.json
 ```
+
+## Similar Projects
+
+- [akalin/gopar](https://github.com/akalin/gopar): Go implementation of the original Par1 and Par2 formats.
+- [Par3 Specification](https://parchive.github.io/doc/Parity_Volume_Set_Specification_v3.0.html#chunking-and-deduplication): doomed by over-engineering, imho, specification for the next generation of **Pararchive**.

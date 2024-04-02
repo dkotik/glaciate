@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func ExampleEncoder_Encode() {
+func ExampleEncoder_Write() {
 	b := &bytes.Buffer{}
 	e, _ := NewEncoder(b, 4)
 
@@ -24,7 +24,7 @@ func ExampleEncoder_Encode() {
 	// Output: ::::hello::::world::::
 }
 
-func ExampleDecoder_Decode() {
+func ExampleDecoder_StreamChunk() {
 	d := NewDecoder(
 		newTestBuffer([]byte("::::hello::::world::::")),
 	)
