@@ -9,8 +9,10 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"os"
+	"runtime/debug"
 
 	"github.com/urfave/cli/v2"
 )
@@ -18,7 +20,7 @@ import (
 func main() {
 	app := &cli.App{
 		Name:  "gopar3",
-		Usage: "(Alpha) protect data from partial loss or corruption",
+		Usage: "protect files from partial loss or corruption",
 		Commands: []*cli.Command{
 			{
 				Name:      "split",
@@ -61,7 +63,6 @@ func main() {
 			},
 			{
 				Name:      "inspect",
-				Aliases:   []string{"s"},
 				Usage:     "scan each input file or directory for data shards",
 				ArgsUsage: "[...FILES]",
 				Flags:     []cli.Flag{
@@ -86,13 +87,28 @@ func main() {
 				Flags:     []cli.Flag{},
 				Action:    commandChecksum,
 			},
+			{
+				Name:  "version",
+				Usage: "print version details",
+				Action: func(ctx *cli.Context) (err error) {
+					info, ok := debug.ReadBuildInfo()
+					if ok {
+						for _, kv := range info.Settings {
+							if kv.Key == "vcs.revision" {
+								fmt.Printf("Version: %s\n", info)
+								return nil
+							}
+						}
+					}
+					fmt.Println("Version: development")
+					return nil
+				},
+			},
 		},
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	// TODO: add cancellation
-
 	if err := app.RunContext(ctx, os.Args); err != nil {
 		log.Fatal(err)
 	}

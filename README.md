@@ -28,6 +28,7 @@ You need Gopar3 if you are paranoid regarding the necessity of preserving certai
 
 ## Development Roadmap
 
+- [ ] Allow `os.Stdin` streaming. Capture data content type and checksum while streaming to a temporary file. Then, run the `split`, `inflate`, or `scatter` command as normal.
 - [ ] Make sure small shard sizes can accommodate the maximum possible number of blocks for large source files before starting encoding.
 - [ ] Add "repair shard" command that will flip bytes until checksum passes?
 - [ ] Reap ideas from <https://jacobfilipp.com/arvid-vhs/>

@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
@@ -47,10 +48,30 @@ var (
 	flagSize = &cli.UintFlag{
 		Name:    "size",
 		Aliases: []string{"s"},
-		Value:   1 << 20, // 1MB
-		Usage:   "size of each shard in `bytes` without the metadata",
+		// Value:   1 << 20, // 1MB
+		Usage:       "size of each shard in `bytes` without the metadata",
+		DefaultText: "~1/24th of file size or 1MB",
 	}
 )
+
+func getShardSizeOption(ctx *cli.Context, sources []string) (gopar3.Option, error) {
+	if size := ctx.Uint("size"); size > 0 {
+		return gopar3.WithShardSize(size), nil
+	}
+	// sources := ctx.Args().Slice()
+	sizeSum := int64(128)
+	for _, source := range sources {
+		info, err := os.Stat(source)
+		if err != nil {
+			return nil, err
+		}
+		sizeSum += info.Size()
+	}
+	return gopar3.WithShardSize(min(
+		1<<20, // 1MB
+		uint(sizeSum/int64(len(sources)*24)),
+	)), nil
+}
 
 func getRedundancyOption(ctx *cli.Context) (gopar3.Option, error) {
 	redundancy := strings.TrimSpace(ctx.String("redundancy"))

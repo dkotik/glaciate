@@ -14,11 +14,15 @@ func commandInflate(ctx *cli.Context) (err error) {
 	if err != nil {
 		return err
 	}
+	shardSizeOption, err := getShardSizeOption(ctx, sources)
+	if err != nil {
+		return err
+	}
 
 	options := gopar3.WithOptions(
 		gopar3.WithQuorumShards(uint8(ctx.Uint("quorum"))),
 		redundancyOption,
-		gopar3.WithShardSize(ctx.Uint("size")),
+		shardSizeOption,
 		gopar3.WithTelomeres(ctx.Int("telomeres")),
 	)
 	for _, source := range sources {
