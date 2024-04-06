@@ -77,5 +77,4 @@ func commandRestore(cliCtx *cli.Context) (err error) {
 		},
 		func() error { return nil },
 	)
-	return err
 }
