@@ -15,10 +15,13 @@ Protect files from partial loss or corruption.
 go install github.com/dkotik/gopar3/cmd/gopar3@latest
 
 # Split a file into multiple shards:
-gopar3 split --redudnancy=80% myfile
+gopar3 split --redundancy=80% myfile
 
 # Inflate a file by keeping all the shards together:
-gopar3 inflate --redudnancy=80% myfile
+gopar3 inflate --redundancy=80% myfile
+
+# Restore the original file from shards in the current folder:
+gopar3 restore *.gopar3
 ```
 
 ## Why do you need Gopar3?
@@ -35,6 +38,7 @@ You need Gopar3 if you are paranoid regarding the necessity of preserving certai
 ## Development Roadmap
 
 - [ ] Allow `os.Stdin` streaming. Capture data content type and checksum while streaming to a temporary file. Then, run the `split`, `inflate`, or `scatter` command as normal.
+- [ ] Restore should recover all possible files rather than the first one, unless an index is provided.
 - [ ] Make sure small shard sizes can accommodate the maximum possible number of blocks for large source files before starting encoding.
 - [ ] Add "repair shard" command that will flip bytes until checksum passes?
 - [ ] Reap ideas from <https://jacobfilipp.com/arvid-vhs/>
@@ -42,9 +46,23 @@ You need Gopar3 if you are paranoid regarding the necessity of preserving certai
     - > Home-use VHS tapes had worse quality than commercial-grade magnetic tape, so the makers took extra measures to detect and fix errors on tape. (already doing some of this)
     - > ArVid read and wrote data using an error correction algorithm called “Reed-Solomon with Interleaving” (I also came across mentions of a Galois algorithm). They claimed that this let the ArVid software correct up to 3 defective bytes in a code group, and a loss of up to 450 consecutive bytes could be corrected. After reading data from tape, the software performed a CRC32 check for errors, operating on every 512-byte block.
 
-## Telomeres
+## Shard Format
 
-GoPar3 uses a telomere encoder to guard block boundaries. Telomeres are repetitions of ":" padding characters. Occurrences of ":" and "\\" within the block data are escaped using "\\". The telomere encoder helps preserve block boundaries in severely damaged files. Even if some blocks are thrown out of alignment by shortening, they can be isolated from healthy blocks and partially recovered.
+GoPar3 uses a telomere encoder to guard block boundaries. Telomeres are repetitions of ":" padding characters, eleven by default. Occurrences of ":" and "\\" within the block data are escaped using "\\". The telomere encoder helps preserve block boundaries in severely damaged files. Even if some blocks are thrown out of alignment by shortening, they can be isolated from healthy blocks and partially recovered:
+
+| Telomeres | Checksum1 | Checksum2 | Size | Quorum | Order | Batch | Data... | Telomeres |
+|-----------|-----------|-----------|-----------|-----------|-----------|-----------|-----------|-----------|
+| 11 bytes | 4 bytes | 4 bytes | 8 bytes | 1 byte | 1 byte | 2 bytes | ... | 11 bytes |
+
+The checksums are Castognoli's 32-byte circular redundancy codes. The first one validates all the shard data that follows it until the next telomere boundary. The second validates the original source file. It will be the same for all related shards created from the same source file. Likewise, `size` is the size in bytes of the original file.
+
+Quorum is the number of whole shards required for restoring any of the missing ones. Order is the shard position in its batch of shards. Batch is the serial order of batches. The total number of batches is:
+
+```go
+math.Ceil(fileSize / (shardSize * quorum))
+```
+
+All the shard metadata fits in about 20 bytes per shard, yet it allows file restoration from a shuffled set of shards pulled from multiple files, as long as the quorum of each batch is intact. The size field is necessary for calculating the padding bytes that will be dropped from the final batch.
 
 ## Shard Inspection
 
