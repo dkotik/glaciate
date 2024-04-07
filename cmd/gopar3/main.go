@@ -95,7 +95,7 @@ func main() {
 					if ok {
 						for _, kv := range info.Settings {
 							if kv.Key == "vcs.revision" {
-								fmt.Printf("Version: %s\n", info)
+								fmt.Printf("Version: %s\n", kv.Value)
 								return nil
 							}
 						}

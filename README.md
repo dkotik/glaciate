@@ -1,4 +1,10 @@
-# GoPar3: File Armor for the Paranoid (Beta)
+# GoPar3: File Armor for the Paranoid, Beta
+
+[![https://pkg.go.dev/github.com/dkotik/gopar3](https://pkg.go.dev/badge/github.com/dkotik/gopar3.svg)](https://pkg.go.dev/github.com/dkotik/gopar3)
+[![https://github.com/dkotik/gopar3/actions?query=workflow:test](https://github.com/dkotik/gopar3/workflows/test/badge.svg?branch=main&event=push)](https://github.com/dkotik/gopar3/actions?query=workflow:test)
+[![https://coveralls.io/github/dkotik/gopar3](https://coveralls.io/repos/github/dkotik/gopar3/badge.svg?branch=main)](https://coveralls.io/github/dkotik/gopar3)
+[![https://goreportcard.com/report/github.com/dkotik/gopar3](https://goreportcard.com/badge/github.com/dkotik/gopar3)](https://goreportcard.com/report/github.com/dkotik/gopar3)
+![https://img.shields.io/badge/Zero-AI-0099ff?style=flat-square&logo=rootme&logoColor=white&labelColor=004018](https://img.shields.io/badge/Zero-AI-0099ff?style=flat-square&logo=rootme&logoColor=white&labelColor=004018)
 
 Protect files from partial loss or corruption.
 
