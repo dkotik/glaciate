@@ -149,7 +149,7 @@ type sequentialTagger struct {
 // to zero and increments shard batch counter.
 //
 // Always wrap with NewSynchronousTagger when tagging
-// syncronously.
+// synchronously.
 func NewSequentialTagger(t Tag, shardLimit uint8) Tagger {
 	return &sequentialTagger{
 		encoded:    t.Bytes(),
@@ -201,7 +201,7 @@ type latteralTagger struct {
 // separate shard files.
 //
 // Always wrap with NewSynchronousTagger when tagging
-// syncronously.
+// synchronously.
 func NewLateralTagger(t Tag) Tagger {
 	return &latteralTagger{
 		encoded: t.Bytes(),

@@ -79,7 +79,7 @@ func (r *Reader) NextShard(ctx context.Context, w io.Writer) (s *Shard, err erro
 	switch err {
 	case nil:
 	case io.EOF, io.ErrUnexpectedEOF, telomeres.ErrBoundary:
-		if n, err = w.Write(r.buffer[TagBytesForCRC+TagSize : n]); err != nil {
+		if _, err = w.Write(r.buffer[TagBytesForCRC+TagSize : n]); err != nil {
 			return s, err
 		}
 		fallthrough
@@ -87,7 +87,7 @@ func (r *Reader) NextShard(ctx context.Context, w io.Writer) (s *Shard, err erro
 		return s, err
 	}
 
-	n, err = w.Write(r.buffer[TagBytesForCRC+TagSize : n])
+	_, err = w.Write(r.buffer[TagBytesForCRC+TagSize : n])
 	// log.Fatalf("%s", r.buffer[TagBytesForCRC+TagSize:n])
 	if err != nil {
 		return s, err

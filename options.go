@@ -44,7 +44,7 @@ func WithOptions(set ...Option) Option {
 	}
 }
 
-// WithQuorumShards sets the miminal number of shards neccessary
+// WithQuorumShards sets the miminal number of shards necessary
 // for reconstruction. Defaults to five.
 func WithQuorumShards(count uint8) Option {
 	return func(o *options) error {
