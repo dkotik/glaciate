@@ -1,3 +1,8 @@
+/*
+Package gopar3 protects files from partial loss or corruption.
+
+It reduces the risk of data loss or corruption by using telomeres and Reed-Solomon polynomial oversampling for error correction.
+*/
 package gopar3
 
 import (

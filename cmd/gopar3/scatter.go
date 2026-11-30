@@ -1,14 +1,15 @@
 package main
 
 import (
+	"context"
 	"runtime"
 
 	"github.com/dkotik/gopar3"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"golang.org/x/sync/errgroup"
 )
 
-func commandScatter(ctxCLI *cli.Context) (err error) {
+func commandScatter(ctx context.Context, ctxCLI *cli.Command) (err error) {
 	sources := ctxCLI.Args().Slice()
 	if len(sources) == 0 {
 		return cli.ShowSubcommandHelp(ctxCLI)
@@ -29,14 +30,13 @@ func commandScatter(ctxCLI *cli.Context) (err error) {
 	)
 
 	return bindToOperatingSystemSignalContext(
-		ctxCLI.Context,
+		ctx,
 		func() error {
-			wg, ctx := errgroup.WithContext(ctxCLI.Context)
+			wg, ctx := errgroup.WithContext(ctx)
 			wg.SetLimit(runtime.NumCPU())
 			output := ctxCLI.String("output")
 
 			for _, source := range sources {
-				source := source
 				wg.Go(func() error {
 					return gopar3.Scatter(
 						ctx,

@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/dkotik/gopar3"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 var (
@@ -54,7 +54,7 @@ var (
 	}
 )
 
-func getShardSizeOption(ctx *cli.Context, sources []string) (gopar3.Option, error) {
+func getShardSizeOption(ctx *cli.Command, sources []string) (gopar3.Option, error) {
 	if size := ctx.Uint("size"); size > 0 {
 		return gopar3.WithShardSize(size), nil
 	}
@@ -73,7 +73,7 @@ func getShardSizeOption(ctx *cli.Context, sources []string) (gopar3.Option, erro
 	)), nil
 }
 
-func getRedundancyOption(ctx *cli.Context) (gopar3.Option, error) {
+func getRedundancyOption(ctx *cli.Command) (gopar3.Option, error) {
 	redundancy := strings.TrimSpace(ctx.String("redundancy"))
 	if len(redundancy) == 0 {
 		return nil, errors.New("redundancy is not set")

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -8,16 +9,16 @@ import (
 	"sync"
 
 	"github.com/dkotik/gopar3"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"golang.org/x/sync/errgroup"
 )
 
-func commandChecksum(cliCtx *cli.Context) (err error) {
+func commandChecksum(ctx context.Context, cliCtx *cli.Command) (err error) {
 	sources := cliCtx.Args().Slice()
 	if len(sources) == 0 {
 		return cli.ShowSubcommandHelp(cliCtx)
 	}
-	wg, ctx := errgroup.WithContext(cliCtx.Context)
+	wg, ctx := errgroup.WithContext(ctx)
 	wg.SetLimit(runtime.NumCPU())
 
 	type sumResult struct {

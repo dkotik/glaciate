@@ -14,11 +14,11 @@ import (
 	"os"
 	"runtime/debug"
 
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 func main() {
-	app := &cli.App{
+	app := &cli.Command{
 		Name:  "gopar3",
 		Usage: "protect files from partial loss or corruption",
 		Commands: []*cli.Command{
@@ -90,7 +90,7 @@ func main() {
 			{
 				Name:  "version",
 				Usage: "print version details",
-				Action: func(ctx *cli.Context) (err error) {
+				Action: func(context.Context, *cli.Command) (err error) {
 					info, ok := debug.ReadBuildInfo()
 					if ok {
 						for _, kv := range info.Settings {
@@ -107,9 +107,7 @@ func main() {
 		},
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := app.RunContext(ctx, os.Args); err != nil {
+	if err := app.Run(context.Background(), os.Args); err != nil {
 		log.Fatal(err)
 	}
 }

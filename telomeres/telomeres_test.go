@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/rand"
+	"math/rand/v2"
 	"time"
 )
 
@@ -48,8 +48,8 @@ func ExampleDecoder_StreamChunk() {
 }
 
 func randomBoundary(n int) []byte {
-	b := make([]byte, 4+rand.Intn(n))
-	for i := 0; i < len(b); i++ {
+	b := make([]byte, 4+rand.IntN(n))
+	for i := range b {
 		b[i] = ':'
 	}
 	return b
@@ -59,8 +59,8 @@ func randomData(n int) []byte {
 	const runes = `::::::::::::\\\\\\\\\\\\\abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ`
 	b := make([]byte, n)
 	limit := len(runes)
-	for i := 0; i < len(b); i++ {
-		b[i] = runes[rand.Intn(limit)]
+	for i := range b {
+		b[i] = runes[rand.IntN(limit)]
 	}
 	return b
 }
@@ -93,10 +93,7 @@ func (tb *testBuffer) Read(b []byte) (int, error) {
 	if available == 0 {
 		return 0, io.EOF
 	}
-	size := len(b)
-	if size > available {
-		size = available
-	}
+	size := min(len(b), available)
 	copy(b, tb.buffer[tb.offset:tb.offset+int64(size)])
 	tb.offset += int64(size)
 	return size, nil

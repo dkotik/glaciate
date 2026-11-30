@@ -135,7 +135,6 @@ func Scatter(
 	base := strings.TrimSuffix(filepath.Base(source), ext)
 	lastBatch := tag.Batches(int64(options.ShardSize)) - 1
 	for i := range splitShards {
-		i := i
 		wg.Go(func() (err error) {
 			splitTag := tag
 			splitTag.ShardOrder = uint8(i)

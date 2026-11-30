@@ -1,22 +1,23 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 
 	"github.com/dkotik/gopar3"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
-func commandInspect(ctx *cli.Context) (err error) {
-	sources := ctx.Args().Slice()
+func commandInspect(ctx context.Context, ctxCLI *cli.Command) (err error) {
+	sources := ctxCLI.Args().Slice()
 	if len(sources) == 0 {
-		return cli.ShowSubcommandHelp(ctx)
+		return cli.ShowSubcommandHelp(ctxCLI)
 	}
 	return bindToOperatingSystemSignalContext(
-		ctx.Context,
+		ctx,
 		func() error {
-			index, err := gopar3.NewIndex(ctx.Context, sources...)
+			index, err := gopar3.NewIndex(ctx, sources...)
 			if err != nil {
 				return err
 			}

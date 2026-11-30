@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -9,11 +10,11 @@ import (
 	"strings"
 
 	"github.com/dkotik/gopar3"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"golang.org/x/sync/errgroup"
 )
 
-func commandRestore(cliCtx *cli.Context) (err error) {
+func commandRestore(ctx context.Context, cliCtx *cli.Command) (err error) {
 	sources := cliCtx.Args().Slice()
 	if len(sources) == 0 {
 		return cli.ShowSubcommandHelp(cliCtx)
@@ -29,16 +30,16 @@ func commandRestore(cliCtx *cli.Context) (err error) {
 	}
 
 	return bindToOperatingSystemSignalContext(
-		cliCtx.Context,
+		ctx,
 		func() (err error) {
-			index, err := gopar3.NewIndex(cliCtx.Context, sources...)
+			index, err := gopar3.NewIndex(ctx, sources...)
 			if err != nil {
 				return err
 			}
 			if len(index) == 0 {
 				return errors.New("no files to restore")
 			}
-			wg, ctx := errgroup.WithContext(cliCtx.Context)
+			wg, ctx := errgroup.WithContext(ctx)
 			wg.SetLimit(runtime.NumCPU())
 			for differentiator, source := range index {
 				if source.Error != "" || len(source.Shards) < 1 {
