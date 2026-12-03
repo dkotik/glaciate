@@ -15,6 +15,11 @@ const (
 	ShardLimit      = 1<<(TagBytesForShardOrder*8) - 1
 	ShardBatchLimit = 1<<(TagBytesForShardBatch*8) - 1
 	SourceSizeLimit = 1<<(TagBytesForSourceSize*8) - 1
+
+	// DefaultBlockSize is the default block size used for writing.
+	// It should be a value in the power of 2 to optimize I/O performance.
+	// 64KB is chosen as a good default to match the size of BlueRay ECC blocks.
+	DefaultBlockSize = 1 << 16
 )
 
 // castagnoliTable sources [crc.New] with 0x82f63b78

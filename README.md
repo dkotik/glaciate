@@ -42,6 +42,9 @@ You need glaciate if you are paranoid regarding the necessity of preserving cert
 - [ ] Make sure small shard sizes can accommodate the maximum possible number of blocks for large source files before starting encoding.
 - [ ] Add "repair shard" command that will flip bytes until checksum passes?
 - [ ] Use interleaving to mix blocks.
+- [ ] Use reedsolomon.WithLeopardGF16(true) to bump maximum shards from 256 to 65,536, allowing handling back up files up to ~1TB in size.
+- [ ] reedsolomon.NewStream so RAM stays bounded by buffer sizes rather than total dataset size.
+- [ ] Explain why we are not using CRC-64 rolling hash or buzhash instead of telomeres? Because rolling hash requires a manifest.
 
 ## Shard Format
 
