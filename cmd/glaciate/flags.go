@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/dkotik/gopar3"
+	glaciate "github.com/dkotik/glaciate"
 	"github.com/urfave/cli/v3"
 )
 
@@ -54,9 +54,9 @@ var (
 	}
 )
 
-func getShardSizeOption(ctx *cli.Command, sources []string) (gopar3.Option, error) {
+func getShardSizeOption(ctx *cli.Command, sources []string) (glaciate.Option, error) {
 	if size := ctx.Uint("size"); size > 0 {
-		return gopar3.WithShardSize(size), nil
+		return glaciate.WithShardSize(size), nil
 	}
 	// sources := ctx.Args().Slice()
 	sizeSum := int64(128)
@@ -67,13 +67,13 @@ func getShardSizeOption(ctx *cli.Command, sources []string) (gopar3.Option, erro
 		}
 		sizeSum += info.Size()
 	}
-	return gopar3.WithShardSize(min(
+	return glaciate.WithShardSize(min(
 		1<<20, // 1MB
 		uint(sizeSum/int64(len(sources)*24)),
 	)), nil
 }
 
-func getRedundancyOption(ctx *cli.Command) (gopar3.Option, error) {
+func getRedundancyOption(ctx *cli.Command) (glaciate.Option, error) {
 	redundancy := strings.TrimSpace(ctx.String("redundancy"))
 	if len(redundancy) == 0 {
 		return nil, errors.New("redundancy is not set")
@@ -83,11 +83,11 @@ func getRedundancyOption(ctx *cli.Command) (gopar3.Option, error) {
 		if err != nil || percent < 1 {
 			return nil, fmt.Errorf("cannot parse redundancy percentage %q: %w", redundancy, err)
 		}
-		return gopar3.WithRedundancy(1.0 + float64(percent)/100), nil
+		return glaciate.WithRedundancy(1.0 + float64(percent)/100), nil
 	}
 	number, err := strconv.Atoi(redundancy)
 	if err != nil || number < 1 || number > 254 {
 		return nil, fmt.Errorf("cannot parse redundancy percentage %q: %w", redundancy, err)
 	}
-	return gopar3.WithRedundantShards(uint8(number)), nil
+	return glaciate.WithRedundantShards(uint8(number)), nil
 }

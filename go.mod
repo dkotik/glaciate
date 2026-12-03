@@ -1,4 +1,4 @@
-module github.com/dkotik/gopar3
+module github.com/dkotik/glaciate
 
 go 1.27.4
 

@@ -1,4 +1,4 @@
-package gopar3
+package glaciate
 
 import (
 	"context"
@@ -137,7 +137,7 @@ func Split(
 				filepath.Join(
 					destination,
 					fmt.Sprintf(
-						`%s%x%s.%dof%d.gopar3`,
+						`%s%x%s.%dof%d.gla`,
 						base,
 						tag.SourceCRC,
 						ext,

@@ -1,4 +1,4 @@
-package gopar3
+package glaciate
 
 import (
 	"bytes"
@@ -6,7 +6,7 @@ import (
 	"hash/crc32"
 	"testing"
 
-	"github.com/dkotik/gopar3/telomeres"
+	"github.com/dkotik/glaciate/telomeres"
 )
 
 func TestCRC32(t *testing.T) {

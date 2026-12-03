@@ -9,7 +9,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/dkotik/gopar3"
+	glaciate "github.com/dkotik/glaciate"
 	"github.com/urfave/cli/v3"
 	"golang.org/x/sync/errgroup"
 )
@@ -32,7 +32,7 @@ func commandRestore(ctx context.Context, cliCtx *cli.Command) (err error) {
 	return bindToOperatingSystemSignalContext(
 		ctx,
 		func() (err error) {
-			index, err := gopar3.NewIndex(ctx, sources...)
+			index, err := glaciate.NewIndex(ctx, sources...)
 			if err != nil {
 				return err
 			}
@@ -49,7 +49,7 @@ func commandRestore(ctx context.Context, cliCtx *cli.Command) (err error) {
 				source := source
 				base := strings.TrimSuffix(
 					filepath.Base(source.Shards[0].Source),
-					".gopar3",
+					".gla",
 				)
 				ext := filepath.Ext(base)
 				destination := filepath.Join(
@@ -71,7 +71,7 @@ func commandRestore(ctx context.Context, cliCtx *cli.Command) (err error) {
 					defer func() {
 						err = errors.Join(err, w.Close())
 					}()
-					return gopar3.Restore(ctx, w, source)
+					return glaciate.Restore(ctx, w, source)
 				})
 			}
 			return wg.Wait()

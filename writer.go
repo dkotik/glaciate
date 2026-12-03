@@ -1,4 +1,4 @@
-package gopar3
+package glaciate
 
 import (
 	"hash"
@@ -6,7 +6,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/dkotik/gopar3/telomeres"
+	"github.com/dkotik/glaciate/telomeres"
 )
 
 // ShardWriter streams data shards with appended check sum and tag.

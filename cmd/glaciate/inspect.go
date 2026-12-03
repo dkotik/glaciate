@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"os"
 
-	"github.com/dkotik/gopar3"
+	glaciate "github.com/dkotik/glaciate"
 	"github.com/urfave/cli/v3"
 )
 
@@ -17,7 +17,7 @@ func commandInspect(ctx context.Context, ctxCLI *cli.Command) (err error) {
 	return bindToOperatingSystemSignalContext(
 		ctx,
 		func() error {
-			index, err := gopar3.NewIndex(ctx, sources...)
+			index, err := glaciate.NewIndex(ctx, sources...)
 			if err != nil {
 				return err
 			}

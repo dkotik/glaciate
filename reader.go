@@ -1,4 +1,4 @@
-package gopar3
+package glaciate
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"hash/crc32"
 	"io"
 
-	"github.com/dkotik/gopar3/telomeres"
+	"github.com/dkotik/glaciate/telomeres"
 )
 
 var (

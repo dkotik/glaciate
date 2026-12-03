@@ -1,4 +1,4 @@
-package gopar3
+package glaciate
 
 import (
 	"context"
@@ -111,7 +111,7 @@ func Inflate(
 			base := strings.TrimSuffix(filepath.Base(source), ext)
 			destination = filepath.Join(
 				destination,
-				fmt.Sprintf(`%s%x%s.gopar3`, base, tag.SourceCRC, ext),
+				fmt.Sprintf(`%s%x%s.gla`, base, tag.SourceCRC, ext),
 			)
 		}
 

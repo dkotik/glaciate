@@ -4,7 +4,7 @@ import (
 	"context"
 	"runtime"
 
-	"github.com/dkotik/gopar3"
+	glaciate "github.com/dkotik/glaciate"
 	"github.com/urfave/cli/v3"
 	"golang.org/x/sync/errgroup"
 )
@@ -22,11 +22,11 @@ func commandSplit(ctx context.Context, ctxCLI *cli.Command) (err error) {
 	if err != nil {
 		return err
 	}
-	options := gopar3.WithOptions(
-		gopar3.WithQuorumShards(uint8(ctxCLI.Uint("quorum"))),
+	options := glaciate.WithOptions(
+		glaciate.WithQuorumShards(uint8(ctxCLI.Uint("quorum"))),
 		redundancyOption,
 		shardSizeOption,
-		gopar3.WithTelomeres(ctxCLI.Int("telomeres")),
+		glaciate.WithTelomeres(ctxCLI.Int("telomeres")),
 	)
 
 	return bindToOperatingSystemSignalContext(
@@ -38,7 +38,7 @@ func commandSplit(ctx context.Context, ctxCLI *cli.Command) (err error) {
 
 			for _, source := range sources {
 				wg.Go(func() error {
-					return gopar3.Split(
+					return glaciate.Split(
 						ctx,
 						output,
 						source,

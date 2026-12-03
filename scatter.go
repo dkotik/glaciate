@@ -1,4 +1,4 @@
-package gopar3
+package glaciate
 
 import (
 	"context"
@@ -143,7 +143,7 @@ func Scatter(
 					filepath.Join(
 						destination,
 						fmt.Sprintf(
-							`%s%x%s.%dof%dof%d.gopar3`,
+							`%s%x%s.%dof%dof%d.gla`,
 							base,
 							tag.SourceCRC,
 							ext,

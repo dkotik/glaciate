@@ -1,4 +1,4 @@
-package gopar3
+package glaciate
 
 import (
 	"io"

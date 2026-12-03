@@ -1,9 +1,9 @@
 /*
 Package main provides a command line interface to:
 
-- [gopar3.Inflate]
-- [gopar3.Split]
-- [gopar3.Scatter]
+- [glaciate.Inflate]
+- [glaciate.Split]
+- [glaciate.Scatter]
 */
 package main
 
@@ -19,7 +19,7 @@ import (
 
 func main() {
 	app := &cli.Command{
-		Name:  "gopar3",
+		Name:  "glaciate",
 		Usage: "protect files from partial loss or corruption",
 		Commands: []*cli.Command{
 			{

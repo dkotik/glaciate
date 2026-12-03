@@ -1,4 +1,4 @@
-package gopar3
+package glaciate
 
 import (
 	"bytes"
@@ -12,7 +12,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/dkotik/gopar3/telomeres"
+	"github.com/dkotik/glaciate/telomeres"
 	"golang.org/x/sync/errgroup"
 )
 

@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"sync"
 
-	"github.com/dkotik/gopar3"
+	glaciate "github.com/dkotik/glaciate"
 	"github.com/urfave/cli/v3"
 	"golang.org/x/sync/errgroup"
 )
@@ -47,7 +47,7 @@ func commandChecksum(ctx context.Context, cliCtx *cli.Command) (err error) {
 			defer func() {
 				err = errors.Join(err, f.Close())
 			}()
-			sum, err := gopar3.CastagnoliSum(ctx, f)
+			sum, err := glaciate.CastagnoliSum(ctx, f)
 			if err != nil {
 				return err
 			}

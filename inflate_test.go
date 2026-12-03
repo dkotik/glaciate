@@ -1,4 +1,4 @@
-package gopar3
+package glaciate
 
 import (
 	"context"
@@ -16,7 +16,7 @@ func TestInflate(t *testing.T) {
 	defer cancel()
 	err := Inflate(
 		ctx,
-		filepath.Join(destination, "loremipsum.txt.gopar3"),
+		filepath.Join(destination, "loremipsum.txt.gla"),
 		source,
 		WithShardSize(64),
 		// WithShardSize(1),
