@@ -1,3 +1,7 @@
+---
+title: Rejected Ideas
+---
+
 # Rejected Data Preservation Techniques
 
 - CRC-64 rolling hash:
