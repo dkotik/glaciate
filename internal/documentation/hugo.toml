@@ -1,0 +1,15 @@
+baseURL = 'https://dkotik.github.io/glaciate/'
+locale = 'en-US'
+title = 'Glaciate'
+disableKinds = ['taxonomy', 'term', 'RSS', 'sitemap', '404']
+publishDir = 'public'
+uglyURLs = true
+
+[params]
+  description = 'Protect files from partial loss or corruption with Glaciate.'
+
+[menu]
+  [[menu.main]]
+    name = 'Overview'
+    pageRef = '/'
+    weight = 10

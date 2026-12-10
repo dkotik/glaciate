@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="{{ site.Language.Locale | default `en-US` }}" class="theme-light">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="{{ site.Params.description }}">
+    <title>{{ if not .IsHome }}{{ .Title }} · {{ end }}{{ site.Title }}</title>
+    <link rel="icon" type="image/svg+xml" href="{{ `favicon.svg` | relURL }}">
+    <link rel="stylesheet" href="{{ `bulma.min.css` | relURL }}">
+    <link rel="stylesheet" href="{{ `site.css` | relURL }}">
+  </head>
+  <body>
+    <a class="skip-link button is-link" href="#main-content">Skip to content</a>
+    <header class="container site-header">
+      <a class="title site-brand" href="{{ site.Home.RelPermalink }}">
+        <img src="{{ `favicon.svg` | relURL }}" alt="" width="48" height="48">
+        {{ site.Title }}
+      </a>
+    </header>
+
+    <main class="section" id="main-content" tabindex="-1">
+      <div class="container">
+        <div class="columns">
+          <aside class="column is-one-quarter">
+            <nav class="menu" aria-label="Documentation navigation">
+              <p class="menu-label">Documentation</p>
+              <ul class="menu-list">
+                {{ range site.Menus.main }}
+                  <li><a{{ if $.IsMenuCurrent `main` . }} class="is-active" aria-current="page"{{ end }} href="{{ .URL | relURL }}">{{ .Name }}</a></li>
+                {{ end }}
+              </ul>
+            </nav>
+            <button class="button is-small mt-5" id="theme-toggle" type="button" aria-pressed="false" hidden>Dark theme</button>
+          </aside>
+          <article class="column content">
+            {{ block "main" . }}{{ end }}
+          </article>
+        </div>
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="content has-text-centered">
+        <p><a href="https://github.com/dkotik/glaciate">Source Code</a></p>
+      </div>
+    </footer>
+
+    <script>
+      (() => {
+        const root = document.documentElement;
+        const toggle = document.getElementById('theme-toggle');
+        let savedTheme;
+        try {
+          savedTheme = localStorage.getItem('glaciate-theme');
+        } catch {
+          // Theme switching still works when browser storage is unavailable.
+        }
+        const applyTheme = (theme) => {
+          root.classList.remove('theme-light', 'theme-dark');
+          root.classList.add(`theme-${theme}`);
+          toggle.setAttribute('aria-pressed', String(theme === 'dark'));
+        };
+        const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+        applyTheme(savedTheme === 'dark' || savedTheme === 'light'
+          ? savedTheme : prefersDark ? 'dark' : 'light');
+        toggle.hidden = false;
+        toggle.addEventListener('click', () => {
+          const theme = root.classList.contains('theme-dark') ? 'light' : 'dark';
+          applyTheme(theme);
+          try {
+            localStorage.setItem('glaciate-theme', theme);
+          } catch {
+            // Persistence is optional; the current theme has already changed.
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>

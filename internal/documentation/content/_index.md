@@ -1,0 +1,68 @@
+---
+title: Glaciate
+---
+
+**Glaciate: File Armor for the Paranoid.** Protect files from partial loss or corruption by adding redundancy.
+
+## Install
+
+With [Go](https://go.dev/doc/install) installed, run:
+
+```sh
+go install github.com/dkotik/glaciate/cmd/glaciate@latest
+```
+
+Make sure Go's binary installation directory is on your `PATH`. To see the available commands and options:
+
+```sh
+glaciate --help
+```
+
+## Protect a file
+
+Choose whether to store the protected data in separate pieces or together in one file. These are alternative ways to protect the same input.
+
+### Split into pieces
+
+```sh
+glaciate split --redundancy=80% myfile
+```
+
+Splitting spreads the protected data across output files. Keep the pieces on independent storage when you want protection against the loss of a storage device.
+
+### Keep the pieces together
+
+```sh
+glaciate inflate --redundancy=80% myfile
+```
+
+Inflating keeps the data and its redundancy in one output file. This is convenient when protecting against partial corruption without managing multiple files.
+
+For more control over protection settings, consult the command's help:
+
+```sh
+glaciate split --help
+glaciate inflate --help
+```
+
+## Restore
+
+Pass the available protected files to Glaciate:
+
+```sh
+glaciate restore *.gla
+```
+
+Glaciate scans the supplied files for shards and uses the usable shards to reconstruct the original content.
+
+## Understand recovery limits
+
+Glaciate uses boundary markers, called *telomeres*, to locate shards and Reed–Solomon redundancy to recover missing or damaged data. Recovery requires enough usable shards in **every shard group** needed by the original file.
+
+A redundancy setting is not a guarantee that an arbitrary percentage of a file can be lost. The distribution of damage matters: concentrated damage can exhaust a group's recovery capacity even when most of the protected data remains intact.
+
+Redundancy is not a substitute for independent backups. Keep separate copies of important files and test restoration before relying on an archival workflow.
+
+## Use the Go library
+
+Import `github.com/dkotik/glaciate` to use Glaciate in a Go application. See the [API reference](https://pkg.go.dev/github.com/dkotik/glaciate) for exported functions and options, or browse the [source code on GitHub](https://github.com/dkotik/glaciate).

@@ -1,10 +1,6 @@
 # Glaciate: File Armor for the Paranoid
 
 [![https://pkg.go.dev/github.com/dkotik/glaciate](https://pkg.go.dev/badge/github.com/dkotik/glaciate.svg)](https://pkg.go.dev/github.com/dkotik/glaciate)
-[![https://github.com/dkotik/glaciate/actions?query=workflow:test](https://github.com/dkotik/glaciate/workflows/test/badge.svg?branch=main&event=push)](https://github.com/dkotik/glaciate/actions?query=workflow:test)
-[![https://coveralls.io/github/dkotik/glaciate](https://coveralls.io/repos/github/dkotik/glaciate/badge.svg?branch=main)](https://coveralls.io/github/dkotik/glaciate)
-[![https://goreportcard.com/report/github.com/dkotik/glaciate](https://goreportcard.com/badge/github.com/dkotik/glaciate)](https://goreportcard.com/report/github.com/dkotik/glaciate)
-![https://img.shields.io/badge/Zero-AI-0099ff?style=flat-square&logo=rootme&logoColor=white&labelColor=004018](https://img.shields.io/badge/Zero-AI-0099ff?style=flat-square&logo=rootme&logoColor=white&labelColor=004018)
 
 Protect files from partial loss or corruption.
 
@@ -45,6 +41,7 @@ You need glaciate if you are paranoid regarding the necessity of preserving cert
 - [ ] Use reedsolomon.WithLeopardGF16(true) to bump maximum shards from 256 to 65,536, allowing handling back up files up to ~1TB in size.
 - [ ] reedsolomon.NewStream so RAM stays bounded by buffer sizes rather than total dataset size.
 - [ ] Explain why we are not using CRC-64 rolling hash or buzhash instead of telomeres? Because rolling hash requires a manifest.
+- [ ] releases must be compiled with `-tags=nopshufb` without PSHUF register optimizations, which might be pattented by StreamScale v. Cloudera lawsuit decision.
 
 ## Shard Format
 
