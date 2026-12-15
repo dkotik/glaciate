@@ -1,0 +1,28 @@
+package glaciate
+
+const (
+	// DefaultShardRedundancy is the default number of redundant shards to store for each batch.
+	DefaultShardRedundancy = 1
+
+	// ShardLength is the total encoded shard size in bytes, including telomeres.
+	ShardLength = 4 * 1024
+	// ShardTelomeres marks both ends of an encoded shard.
+	ShardTelomeres = "::::"
+	// ShardTelomeresLength is the size of either boundary marker in bytes.
+	ShardTelomeresLength = len(ShardTelomeres)
+	// ShardBatchSerialEncodedLength is the size of the batch serial number in bytes.
+	ShardBatchSerialEncodedLength = 5
+	// ShardSerialInBatchEncodedLength is the size of the shard serial number in bytes.
+	ShardSerialInBatchEncodedLength = 1
+	// ShardDataLength is the data capacity of a shard in bytes without both telomeres, batch serial number, shard serial number, and two checksums.
+	ShardDataLength = ShardLength - 2*ShardTelomeresLength + ShardBatchSerialEncodedLength + ShardSerialInBatchEncodedLength + 2*ChecksumLength
+)
+
+type Shard struct {
+	Data        []byte
+	ShardSerial uint8
+	BatchSerial uint64
+	Checksum    uint32
+	// FilePostscript  Checksum
+	// ShardPostscript Checksum
+}

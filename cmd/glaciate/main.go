@@ -21,9 +21,13 @@ import (
 
 func main() {
 	app := &cli.Command{
-		Name:           "glaciate",
-		Usage:          "protect files from partial loss or corruption",
-		DefaultCommand: "inflate",
+		Name:      "glaciate",
+		Usage:     "protect files from partial loss or corruption",
+		ArgsUsage: "[...FILES]",
+		Flags: []cli.Flag{
+			flagOutput,
+			flagRedundancy,
+		},
 		Commands: []*cli.Command{
 			{
 				Name:      "split",
@@ -34,16 +38,6 @@ func main() {
 					flagRedundancy,
 				},
 				// Action: commandSplit,
-			},
-			{
-				Name:      "inflate",
-				Usage:     "one output file for each input file",
-				ArgsUsage: "[...FILES]",
-				Flags: []cli.Flag{
-					flagOutput,
-					flagRedundancy,
-				},
-				Action: inflate,
 			},
 			{
 				Name:      "scatter",
@@ -78,7 +72,7 @@ func main() {
 				Usage:     "output a Castagnoli check sum for each source file",
 				ArgsUsage: "[...FILES]",
 				Flags:     []cli.Flag{},
-				Action:    commandChecksum,
+				// Action:    commandChecksum,
 			},
 			{
 				Name:  "version",
@@ -98,6 +92,7 @@ func main() {
 				},
 			},
 		},
+		Action: inflate,
 	}
 
 	ctx, cancel := signal.NotifyContext(

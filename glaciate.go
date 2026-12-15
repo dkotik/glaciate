@@ -6,43 +6,35 @@ It reduces the risk of data loss or corruption by using telomeres and Reed-Solom
 package glaciate
 
 import (
-	"context"
+	"hash"
 	"hash/crc32"
 	"io"
+)
+
+const (
+	// HashLength is the size of a BLAKE3 hash in bytes.
+	HashLength = 32
+	// ChecksumLength is the size of a CRC-32C checksum in bytes.
+	ChecksumLength = crc32.Size
+)
+
+type (
+	Hash     [ChecksumLength]byte
+	Checksum [ChecksumLength]byte
 )
 
 // castagnoliTable sources [crc.New] with 0x82f63b78
 // polynomial. It is known for superior error detection
 // and use in BitTorrent and iSCSI protocols.
-//
-// Example of BitTorrent use:
-// https://github.com/anacrolix/torrent/blob/master/bep40.go
 var castagnoliTable = crc32.MakeTable(crc32.Castagnoli)
 
-func CastagnoliSum(ctx context.Context, r io.Reader) (uint32, error) {
-	var (
-		crc  = crc32.New(castagnoliTable)
-		b    = make([]byte, 2*32*1024)
-		n    int
-		rerr error
-		werr error
-	)
-	for rerr == nil {
-		select {
-		case <-ctx.Done():
-			return 0, ctx.Err()
-		default:
-		}
+func NewCastagnoliHash() hash.Hash32 {
+	return crc32.New(castagnoliTable)
+}
 
-		n, rerr = io.ReadFull(r, b)
-		if _, werr = crc.Write(b[:n]); werr != nil {
-			return 0, werr
-		}
-		switch rerr {
-		case io.EOF, io.ErrUnexpectedEOF:
-		default:
-			return 0, rerr
-		}
-	}
-	return crc.Sum32(), nil
+var telomeres = []byte(ShardTelomeres)
+
+func writeTelomeres(w io.Writer) (err error) {
+	_, err = w.Write(telomeres)
+	return err
 }

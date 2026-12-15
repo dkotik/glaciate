@@ -1,6 +1,10 @@
 package main
 
 import (
+	"fmt"
+	"strconv"
+	"strings"
+
 	"github.com/urfave/cli/v3"
 )
 
@@ -12,10 +16,44 @@ var (
 		Usage:   "`destination` for created files",
 	}
 
-	flagRedundancy = &cli.StringFlag{
+	flagRedundancy = &cli.FlagBase[uint8, cli.NoConfig, redundancyValue]{
 		Name:    "redundancy",
 		Aliases: []string{"r"},
-		Value:   "35%",
-		Usage:   "number of redudant shards to create or percentage of quorum shards rounded up",
+		Value:   35,
+		Usage:   "redundant shards as a whole-number `percentage` of quorum shards, rounded up (requires %)",
 	}
 )
+
+type redundancyValue struct {
+	value *uint8
+}
+
+func (redundancyValue) Create(value uint8, destination *uint8, _ cli.NoConfig) cli.Value {
+	*destination = value
+	return &redundancyValue{value: destination}
+}
+
+func (redundancyValue) ToString(value uint8) string {
+	return strconv.FormatUint(uint64(value), 10) + "%"
+}
+
+func (v *redundancyValue) Set(input string) error {
+	percent, ok := strings.CutSuffix(input, "%")
+	if !ok {
+		return fmt.Errorf("redundancy must end with %%: %q", input)
+	}
+	value, err := strconv.ParseUint(percent, 10, 8)
+	if err != nil {
+		return fmt.Errorf("redundancy must be a whole-number percentage from 0%% to 255%%: %w", err)
+	}
+	*v.value = uint8(value)
+	return nil
+}
+
+func (v *redundancyValue) Get() any {
+	return *v.value
+}
+
+func (v *redundancyValue) String() string {
+	return v.ToString(*v.value)
+}
