@@ -12,15 +12,18 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
 	"runtime/debug"
+	"syscall"
 
 	"github.com/urfave/cli/v3"
 )
 
 func main() {
 	app := &cli.Command{
-		Name:  "glaciate",
-		Usage: "protect files from partial loss or corruption",
+		Name:           "glaciate",
+		Usage:          "protect files from partial loss or corruption",
+		DefaultCommand: "inflate",
 		Commands: []*cli.Command{
 			{
 				Name:      "split",
@@ -28,12 +31,9 @@ func main() {
 				ArgsUsage: "[...FILES]",
 				Flags: []cli.Flag{
 					flagOutput,
-					flagQuorum,
 					flagRedundancy,
-					flagSize,
-					flagTelomeres,
 				},
-				Action: commandSplit,
+				// Action: commandSplit,
 			},
 			{
 				Name:      "inflate",
@@ -41,12 +41,9 @@ func main() {
 				ArgsUsage: "[...FILES]",
 				Flags: []cli.Flag{
 					flagOutput,
-					flagQuorum,
 					flagRedundancy,
-					flagSize,
-					flagTelomeres,
 				},
-				Action: commandInflate,
+				Action: inflate,
 			},
 			{
 				Name:      "scatter",
@@ -54,31 +51,27 @@ func main() {
 				ArgsUsage: "[...FILES]",
 				Flags: []cli.Flag{
 					flagOutput,
-					flagQuorum,
 					flagRedundancy,
-					flagSize,
-					flagTelomeres,
 				},
-				Action: commandScatter,
+				// Action: commandScatter,
 			},
 			{
 				Name:      "inspect",
 				Usage:     "scan each input file or directory for data shards",
 				ArgsUsage: "[...FILES]",
-				Flags:     []cli.Flag{
-					// flagOutput,
-					// flagQuorum,
-					// flagParity,
-					// flagSize,
+				Flags: []cli.Flag{
+					flagOutput,
 				},
-				Action: commandInspect,
+				// Action: commandInspect,
 			},
 			{
 				Name:      "restore",
 				Usage:     "recover original files from shards kept in source files",
 				ArgsUsage: "[...FILES]",
-				Flags:     []cli.Flag{},
-				Action:    commandRestore,
+				Flags: []cli.Flag{
+					flagOutput,
+				},
+				// Action:    commandRestore,
 			},
 			{
 				Name:      "checksum",
@@ -107,7 +100,13 @@ func main() {
 		},
 	}
 
-	if err := app.Run(context.Background(), os.Args); err != nil {
+	ctx, cancel := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,
+		syscall.SIGTERM,
+	)
+	defer cancel()
+	if err := app.Run(ctx, os.Args); err != nil {
 		log.Fatal(err)
 	}
 }

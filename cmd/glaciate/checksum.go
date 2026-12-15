@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
+// TODO: checksum the actual content
 func commandChecksum(ctx context.Context, cliCtx *cli.Command) (err error) {
 	sources := cliCtx.Args().Slice()
 	if len(sources) == 0 {
