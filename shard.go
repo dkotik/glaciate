@@ -26,3 +26,8 @@ type Shard struct {
 	// FilePostscript  Checksum
 	// ShardPostscript Checksum
 }
+
+// EncodeShardSerial encodes serial as exactly one byte. Endianness makes no difference for a single byte—big-endian and little-endian representations are identical. []byte{i} produces exactly that byte on every architecture.
+func EncodeShardSerial(i uint8) []byte {
+	return []byte{i}
+}
