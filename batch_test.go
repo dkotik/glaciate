@@ -105,20 +105,23 @@ func TestNewBatch(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		redundancy uint8
+		name        string
+		redundancy  uint8
+		batchSerial uint64
 	}{
-		{name: "no parity", redundancy: 0},
-		{name: "one parity shard", redundancy: 1},
-		{name: "two parity shards", redundancy: 2},
-		{name: "maximum shard count", redundancy: 256 - BatchQuorum},
+		{name: "no parity", redundancy: 0, batchSerial: 0x0102030405},
+		{name: "one parity shard", redundancy: 1, batchSerial: 0x0102030405},
+		{name: "two parity shards", redundancy: 2, batchSerial: 0x0102030405},
+		{name: "maximum shard count", redundancy: 256 - BatchQuorum, batchSerial: 0x0102030405},
+		{name: "zero batch serial", redundancy: 1},
+		{name: "maximum batch serial", redundancy: 1, batchSerial: 1<<40 - 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			chunk := PrefixedChunk{
-				BatchSerialNumber: 42,
+				BatchSerialNumber: tt.batchSerial,
 				Chunk:             make([]byte, BatchQuorum*ShardDataLength),
 			}
 			for i := range chunk.Chunk {
@@ -129,22 +132,43 @@ func TestNewBatch(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := BatchQuorum + int(tt.redundancy); len(batch) != want {
-				t.Fatalf("batch length = %d, want %d", len(batch), want)
+			total := BatchQuorum + int(tt.redundancy)
+			if want := total * ShardLength; len(batch) != want {
+				t.Fatalf("encoded batch length = %d, want %d", len(batch), want)
 			}
-			shards := make([][]byte, len(batch))
+			if ShardLength != 4096 || ShardDataLength != 4074 {
+				t.Fatalf("format sizes: shard = %d, data = %d; want 4096 and 4074", ShardLength, ShardDataLength)
+			}
+			shards := make([][]byte, total)
 			table := crc32.MakeTable(crc32.Castagnoli)
-			for i, shard := range batch {
-				if len(shard.Data) != ShardDataLength {
-					t.Fatalf("shard %d length = %d, want %d", i, len(shard.Data), ShardDataLength)
+			for i := range total {
+				encoded := batch[i*ShardLength : (i+1)*ShardLength]
+				suffixStart := len(encoded) - ShardTelomeresLength
+				checksumStart := suffixStart - ChecksumLength
+				finalChecksumStart := checksumStart - ChecksumLength
+				batchSerialStart := finalChecksumStart - ShardBatchSerialEncodedLength
+				shardSerialStart := batchSerialStart - ShardSerialInBatchEncodedLength
+				if string(encoded[:ShardTelomeresLength]) != ShardTelomeres || string(encoded[suffixStart:]) != ShardTelomeres {
+					t.Errorf("shard %d has incorrect telomeres", i)
 				}
-				if shard.ShardSerial != uint8(i) || shard.BatchSerial != chunk.BatchSerialNumber {
-					t.Errorf("shard %d has incorrect serial numbers: shard %d, batch %d", i, shard.ShardSerial, shard.BatchSerial)
+				if got := encoded[shardSerialStart]; got != uint8(i) {
+					t.Errorf("shard %d serial = %d, want %d", i, got, i)
 				}
-				if want := crc32.Checksum(shard.Data, table); shard.Checksum != want {
-					t.Errorf("shard %d checksum = %08x, want %08x", i, shard.Checksum, want)
+				var serial uint64
+				for _, b := range encoded[batchSerialStart:finalChecksumStart] {
+					serial = serial<<8 | uint64(b)
 				}
-				shards[i] = shard.Data
+				if serial != chunk.BatchSerialNumber {
+					t.Errorf("shard %d batch serial = %d, want %d", i, serial, chunk.BatchSerialNumber)
+				}
+				if got := binary.BigEndian.Uint32(encoded[finalChecksumStart:checksumStart]); got != 0 {
+					t.Errorf("shard %d final checksum = %08x, want zero placeholder", i, got)
+				}
+				data := encoded[ShardTelomeresLength:shardSerialStart]
+				if got, want := binary.BigEndian.Uint32(encoded[checksumStart:suffixStart]), crc32.Checksum(data, table); got != want {
+					t.Errorf("shard %d checksum = %08x, want %08x", i, got, want)
+				}
+				shards[i] = data
 			}
 			if !bytes.Equal(bytes.Join(shards[:BatchQuorum], nil), original) {
 				t.Fatal("batch data differs from the original chunk")
@@ -179,20 +203,23 @@ func TestNewBatchInvalidInput(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		length     int
-		redundancy uint8
+		name        string
+		length      int
+		redundancy  uint8
+		batchSerial uint64
 	}{
 		{name: "missing chunk", redundancy: 1},
 		{name: "short chunk", length: BatchQuorum*ShardDataLength - 1, redundancy: 1},
 		{name: "long chunk", length: BatchQuorum*ShardDataLength + 1, redundancy: 1},
 		{name: "too many shards", length: BatchQuorum * ShardDataLength, redundancy: 257 - BatchQuorum},
 		{name: "maximum uint8 redundancy", length: BatchQuorum * ShardDataLength, redundancy: 255},
+		{name: "batch serial overflow", length: BatchQuorum * ShardDataLength, redundancy: 1, batchSerial: 1 << 40},
+		{name: "maximum uint64 batch serial", length: BatchQuorum * ShardDataLength, redundancy: 1, batchSerial: ^uint64(0)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			batch, err := NewBatch(PrefixedChunk{Chunk: make([]byte, tt.length)}, tt.redundancy)
+			batch, err := NewBatch(PrefixedChunk{Chunk: make([]byte, tt.length), BatchSerialNumber: tt.batchSerial}, tt.redundancy)
 			if err == nil || batch != nil {
 				t.Errorf("NewBatch() = (%v, %v), want (nil, error)", batch, err)
 			}

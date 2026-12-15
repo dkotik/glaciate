@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"hash"
+	"hash/crc32"
 	"io"
 	"iter"
 
@@ -97,10 +98,13 @@ func EachPrefixedChunk(
 
 type Batch []Shard
 
+// NewBatch encodes data and parity shards consecutively, including their tags.
+// Final-checksum fields remain zero and shard checksums initially cover only
+// shard data; both checksum fields must be updated when output is finalized.
 func NewBatch(
 	chunk PrefixedChunk,
 	redundancy uint8,
-) (Batch, error) {
+) ([]byte, error) {
 	if want := ShardDataLength * BatchQuorum; len(chunk.Chunk) != want {
 		return nil, fmt.Errorf("invalid prefixed chunk length: got %d bytes, want %d", len(chunk.Chunk), want)
 	}
@@ -108,45 +112,46 @@ func NewBatch(
 	if total > 1<<(8*ShardSerialInBatchEncodedLength) {
 		return nil, fmt.Errorf("batch has %d shards, exceeding the shard serial number capacity", total)
 	}
-	batch := make(Batch, total)
-	shards := make([][]byte, total)
-	checksum := NewCastagnoliHash()
-	var data []byte
+	if chunk.BatchSerialNumber >= 1<<(8*ShardBatchSerialEncodedLength) {
+		return nil, fmt.Errorf("batch serial number %d exceeds its encoded capacity", chunk.BatchSerialNumber)
+	}
 
-	for i := range BatchQuorum {
-		data = chunk.Chunk[ShardDataLength*i : ShardDataLength*(i+1)]
-		shards[i] = data
-		checksum.Reset()
-		checksum.Write(data)
-		batch[i] = Shard{
-			Data:        data,
-			ShardSerial: uint8(i),
-			BatchSerial: chunk.BatchSerialNumber,
-			Checksum:    checksum.Sum32(),
+	const (
+		dataStart          = ShardTelomeresLength
+		shardSerialStart   = dataStart + ShardDataLength
+		batchSerialStart   = shardSerialStart + ShardSerialInBatchEncodedLength
+		finalChecksumStart = batchSerialStart + ShardBatchSerialEncodedLength
+		shardChecksumStart = finalChecksumStart + ChecksumLength
+		suffixStart        = shardChecksumStart + ChecksumLength
+	)
+	batchSerial := EncodeBatchSerial(chunk.BatchSerialNumber)
+	batch := make([]byte, total*ShardLength)
+	shards := make([][]byte, total)
+	for i := range total {
+		start := i*ShardLength + dataStart
+		end := i*ShardLength + shardSerialStart
+		shards[i] = batch[start:end:end]
+		if i < BatchQuorum {
+			copy(shards[i], chunk.Chunk[i*ShardDataLength:(i+1)*ShardDataLength])
 		}
 	}
-	if redundancy == 0 {
-		return batch, nil
-	}
-	encoder, err := reedsolomon.New(BatchQuorum, int(redundancy))
-	if err != nil {
-		return nil, err
-	}
-	for i := BatchQuorum; i < total; i++ {
-		shards[i] = make([]byte, ShardDataLength)
-	}
-	if err := encoder.Encode(shards); err != nil {
-		return nil, err
-	}
-	for i := BatchQuorum; i < total; i++ {
-		checksum.Reset()
-		checksum.Write(shards[i])
-		batch[i] = Shard{
-			Data:        shards[i],
-			ShardSerial: uint8(i),
-			BatchSerial: chunk.BatchSerialNumber,
-			Checksum:    checksum.Sum32(),
+
+	if redundancy > 0 {
+		encoder, err := reedsolomon.New(BatchQuorum, int(redundancy))
+		if err != nil {
+			return nil, err
 		}
+		if err := encoder.Encode(shards); err != nil {
+			return nil, err
+		}
+	}
+	for i, data := range shards {
+		encoded := batch[i*ShardLength : (i+1)*ShardLength]
+		copy(encoded[:dataStart], ShardTelomeres)
+		encoded[shardSerialStart] = uint8(i)
+		copy(encoded[batchSerialStart:finalChecksumStart], batchSerial)
+		binary.BigEndian.PutUint32(encoded[shardChecksumStart:suffixStart], crc32.Checksum(data, castagnoliTable))
+		copy(encoded[suffixStart:], ShardTelomeres)
 	}
 	return batch, nil
 }

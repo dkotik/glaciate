@@ -1,6 +1,7 @@
 package glaciate
 
 import (
+	"bytes"
 	"reflect"
 	"testing"
 )
@@ -27,43 +28,31 @@ func TestInterweave(t *testing.T) {
 		{name: "partial final row", input: []string{"ABCDE", "FGH"}, columns: 3, want: []string{"AHC", "DBF", "GE"}},
 		{name: "single cell final row", input: []string{"ABCDE"}, columns: 2, want: []string{"AD", "CB", "E"}},
 	}
-	makeBatches := func(rows []string) []Batch {
+	makeBatches := func(rows []string) [][]byte {
 		if rows == nil {
 			return nil
 		}
-		batches := make([]Batch, len(rows))
+		batches := make([][]byte, len(rows))
 		for i, row := range rows {
-			batches[i] = make(Batch, len(row))
+			batches[i] = make([]byte, len(row)*ShardLength)
 			for j := range len(row) {
-				label := row[j]
-				batches[i][j] = Shard{
-					Data:        []byte{label},
-					ShardSerial: label - 'A',
-					BatchSerial: uint64(label),
-					Checksum:    uint32(label) * 12345,
+				for offset := range ShardLength {
+					batches[i][j*ShardLength+offset] = byte(int(row[j]) + offset*31 + offset/256)
 				}
 			}
 		}
 		return batches
 	}
 
-	flatten := func(batches []Batch) []Shard {
-		var shards []Shard
-		for _, batch := range batches {
-			shards = append(shards, batch...)
-		}
-		return shards
-	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			input := makeBatches(tt.input)
-			headers := append([]Batch(nil), input...)
-			want := flatten(makeBatches(tt.want))
+			headers := append([][]byte(nil), input...)
+			want := bytes.Join(makeBatches(tt.want), nil)
 			Interweave(input, tt.columns)
-			if shards := flatten(input); !reflect.DeepEqual(shards, want) {
-				t.Errorf("interwoven shards = %v, want %v", shards, want)
+			if got := bytes.Join(input, nil); !bytes.Equal(got, want) {
+				t.Error("interwoven encoded shards differ from the expected rotation")
 			}
 			for i, header := range headers {
 				if len(input[i]) != len(header) || cap(input[i]) != cap(header) {
@@ -96,9 +85,9 @@ func TestInterweaveAllocations(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			input := make([]Batch, len(tt.lengths))
+			input := make([][]byte, len(tt.lengths))
 			for i, length := range tt.lengths {
-				input[i] = make(Batch, length)
+				input[i] = make([]byte, length*ShardLength)
 			}
 			if got := testing.AllocsPerRun(100, func() {
 				Interweave(input, tt.columns)
@@ -109,24 +98,37 @@ func TestInterweaveAllocations(t *testing.T) {
 	}
 }
 
-func TestInterweaveInvalidColumns(t *testing.T) {
+func TestInterweaveInvalidInput(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name    string
 		columns uint8
+		lengths []int
 	}{
-		{name: "zero", columns: 0},
+		{name: "zero columns", columns: 0},
+		{name: "partial shard", columns: 3, lengths: []int{ShardLength - 1}},
+		{name: "trailing byte", columns: 3, lengths: []int{ShardLength + 1}},
+		{name: "partial later batch", columns: 3, lengths: []int{3 * ShardLength, ShardLength - 1}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			input := make([][]byte, len(tt.lengths))
+			original := make([][]byte, len(tt.lengths))
+			for i, length := range tt.lengths {
+				input[i] = bytes.Repeat([]byte{byte(i + 1)}, length)
+				original[i] = bytes.Clone(input[i])
+			}
 			defer func() {
 				if recover() == nil {
-					t.Error("Interweave did not panic for a nonpositive column count")
+					t.Error("Interweave did not panic for invalid input")
+				}
+				if !reflect.DeepEqual(input, original) {
+					t.Error("Interweave modified input before rejecting it")
 				}
 			}()
-			Interweave(nil, tt.columns)
+			Interweave(input, tt.columns)
 		})
 	}
 }

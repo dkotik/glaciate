@@ -15,7 +15,7 @@ const (
 	// ShardSerialInBatchEncodedLength is the size of the shard serial number in bytes.
 	ShardSerialInBatchEncodedLength = 1
 	// ShardDataLength is the data capacity of a shard in bytes without both telomeres, batch serial number, shard serial number, and two checksums.
-	ShardDataLength = ShardLength - 2*ShardTelomeresLength + ShardBatchSerialEncodedLength + ShardSerialInBatchEncodedLength + 2*ChecksumLength
+	ShardDataLength = ShardLength - (2*ShardTelomeresLength + ShardBatchSerialEncodedLength + ShardSerialInBatchEncodedLength + 2*ChecksumLength)
 )
 
 type Shard struct {

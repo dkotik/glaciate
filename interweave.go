@@ -1,27 +1,33 @@
 package glaciate
 
-// Interweave treats bs in batch order as a row-major grid with columns columns,
-// then rotates column c downward by c positions, wrapping within that column.
+// Interweave treats encoded shards in bs, in batch order, as a row-major grid
+// with columnCount columns, then rotates column c downward by c positions.
 // An incomplete final row contributes only its existing cells to each rotation.
-// Shards are moved in place without allocations; batch lengths and backing
-// arrays are preserved. Interweave panics if columns is not positive.
-func Interweave(bs []Batch, columnCount uint8) {
+// Whole ShardLength-byte records, including their tags, move in place without
+// allocations; batch lengths and backing arrays are preserved.
+// Interweave panics if columnCount is zero or a batch contains an incomplete shard.
+func Interweave(bs [][]byte, columnCount uint8) {
 	columns := int(columnCount)
 	total := 0
 	for _, batch := range bs {
-		total += len(batch)
+		if len(batch)%ShardLength != 0 {
+			panic("interweave batch length must be a multiple of the encoded shard length")
+		}
+		total += len(batch) / ShardLength
 	}
 	if total == 0 {
 		return
 	}
 	columns = min(columns, total)
 
-	shardAt := func(index int) *Shard {
+	shardAt := func(index int) *[ShardLength]byte {
 		for _, batch := range bs {
-			if index < len(batch) {
-				return &batch[index]
+			count := len(batch) / ShardLength
+			if index < count {
+				start := index * ShardLength
+				return (*[ShardLength]byte)(batch[start : start+ShardLength])
 			}
-			index -= len(batch)
+			index -= count
 		}
 		panic("interweave shard index out of range")
 	}
