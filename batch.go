@@ -98,7 +98,8 @@ func EachPrefixedChunk(
 
 type Batch []Shard
 
-// NewBatch encodes data and parity shards consecutively, including their tags.
+// NewBatch encodes data and parity shard bodies consecutively, including their
+// tags but excluding telomeres, which are added later by the writer.
 // Final-checksum fields remain zero and shard checksums initially cover only
 // shard data; both checksum fields must be updated when output is finalized.
 func NewBatch(
@@ -117,19 +118,17 @@ func NewBatch(
 	}
 
 	const (
-		dataStart          = ShardTelomeresLength
-		shardSerialStart   = dataStart + ShardDataLength
+		shardSerialStart   = ShardDataLength
 		batchSerialStart   = shardSerialStart + ShardSerialInBatchEncodedLength
 		finalChecksumStart = batchSerialStart + ShardBatchSerialEncodedLength
 		shardChecksumStart = finalChecksumStart + ChecksumLength
-		suffixStart        = shardChecksumStart + ChecksumLength
 	)
 	batchSerial := EncodeBatchSerial(chunk.BatchSerialNumber)
-	batch := make([]byte, total*ShardLength)
+	batch := make([]byte, total*ShardBodyLength)
 	shards := make([][]byte, total)
 	for i := range total {
-		start := i*ShardLength + dataStart
-		end := i*ShardLength + shardSerialStart
+		start := i * ShardBodyLength
+		end := start + ShardDataLength
 		shards[i] = batch[start:end:end]
 		if i < BatchQuorum {
 			copy(shards[i], chunk.Chunk[i*ShardDataLength:(i+1)*ShardDataLength])
@@ -146,12 +145,10 @@ func NewBatch(
 		}
 	}
 	for i, data := range shards {
-		encoded := batch[i*ShardLength : (i+1)*ShardLength]
-		copy(encoded[:dataStart], ShardTelomeres)
+		encoded := batch[i*ShardBodyLength : (i+1)*ShardBodyLength]
 		encoded[shardSerialStart] = uint8(i)
 		copy(encoded[batchSerialStart:finalChecksumStart], batchSerial)
-		binary.BigEndian.PutUint32(encoded[shardChecksumStart:suffixStart], crc32.Checksum(data, castagnoliTable))
-		copy(encoded[suffixStart:], ShardTelomeres)
+		binary.BigEndian.PutUint32(encoded[shardChecksumStart:], crc32.Checksum(data, castagnoliTable))
 	}
 	return batch, nil
 }

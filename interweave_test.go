@@ -34,10 +34,10 @@ func TestInterweave(t *testing.T) {
 		}
 		batches := make([][]byte, len(rows))
 		for i, row := range rows {
-			batches[i] = make([]byte, len(row)*ShardLength)
+			batches[i] = make([]byte, len(row)*ShardBodyLength)
 			for j := range len(row) {
-				for offset := range ShardLength {
-					batches[i][j*ShardLength+offset] = byte(int(row[j]) + offset*31 + offset/256)
+				for offset := range ShardBodyLength {
+					batches[i][j*ShardBodyLength+offset] = byte(int(row[j]) + offset*31 + offset/256)
 				}
 			}
 		}
@@ -87,7 +87,7 @@ func TestInterweaveAllocations(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			input := make([][]byte, len(tt.lengths))
 			for i, length := range tt.lengths {
-				input[i] = make([]byte, length*ShardLength)
+				input[i] = make([]byte, length*ShardBodyLength)
 			}
 			if got := testing.AllocsPerRun(100, func() {
 				Interweave(input, tt.columns)
@@ -107,9 +107,9 @@ func TestInterweaveInvalidInput(t *testing.T) {
 		lengths []int
 	}{
 		{name: "zero columns", columns: 0},
-		{name: "partial shard", columns: 3, lengths: []int{ShardLength - 1}},
-		{name: "trailing byte", columns: 3, lengths: []int{ShardLength + 1}},
-		{name: "partial later batch", columns: 3, lengths: []int{3 * ShardLength, ShardLength - 1}},
+		{name: "partial shard", columns: 3, lengths: []int{ShardBodyLength - 1}},
+		{name: "trailing byte", columns: 3, lengths: []int{ShardBodyLength + 1}},
+		{name: "partial later batch", columns: 3, lengths: []int{3 * ShardBodyLength, ShardBodyLength - 1}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

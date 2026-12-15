@@ -9,9 +9,10 @@ import (
 
 type limitedTestWriter struct {
 	bytes.Buffer
-	limit int
-	err   error
-	calls int
+	limit      int
+	err        error
+	calls      int
+	failOnCall int
 }
 
 func (w *limitedTestWriter) Write(p []byte) (int, error) {
@@ -20,7 +21,10 @@ func (w *limitedTestWriter) Write(p []byte) (int, error) {
 		p = p[:w.limit]
 	}
 	n, _ := w.Buffer.Write(p)
-	return n, w.err
+	if w.failOnCall == 0 || w.calls == w.failOnCall {
+		return n, w.err
+	}
+	return n, nil
 }
 
 func TestWriterWrite(t *testing.T) {
@@ -63,6 +67,79 @@ func TestWriterWrite(t *testing.T) {
 			}
 			if other.Len() != 0 {
 				t.Error("wrote to an output not selected by cursor")
+			}
+		})
+	}
+}
+
+func TestMultiWriterTelomeres(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		length int
+		limit  int
+	}{
+		{name: "empty", limit: -1},
+		{name: "short input", length: 7, limit: -1},
+		{name: "one shard", length: ShardBodyLength, limit: -1},
+		{name: "multiple shards", length: 3 * ShardBodyLength, limit: -1},
+		{name: "partial final shard", length: ShardBodyLength + 7, limit: -1},
+		{name: "short writes", length: 2 * ShardBodyLength, limit: 2},
+		{name: "one byte writes", length: ShardBodyLength, limit: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			input := make([]byte, tt.length)
+			for i := range input {
+				input[i] = byte(i)
+			}
+			var want bytes.Buffer
+			for start := 0; start < len(input); start += ShardBodyLength {
+				want.WriteString(ShardTelomeres)
+				want.Write(input[start:min(start+ShardBodyLength, len(input))])
+				want.WriteString(ShardTelomeres)
+			}
+			output := &limitedTestWriter{limit: tt.limit}
+			n, err := NewMultiWriter(output).Write(input)
+			if n != len(input) || err != nil {
+				t.Fatalf("Write() = (%d, %v), want (%d, nil)", n, err, len(input))
+			}
+			if !bytes.Equal(output.Bytes(), want.Bytes()) {
+				t.Error("output does not contain each shard body framed by telomeres")
+			}
+		})
+	}
+}
+
+func TestMultiWriterTelomereErrors(t *testing.T) {
+	t.Parallel()
+
+	failure := errors.New("output failed")
+	tests := []struct {
+		name       string
+		limit      int
+		failOnCall int
+		wantN      int
+		wantOutput string
+	}{
+		{name: "partial prefix", limit: 2, failOnCall: 1, wantOutput: "::"},
+		{name: "complete prefix", limit: -1, failOnCall: 1, wantOutput: "::::"},
+		{name: "partial body", limit: 2, failOnCall: 3, wantN: 2, wantOutput: "::::ab"},
+		{name: "partial suffix", limit: 2, failOnCall: 7, wantN: 7, wantOutput: "::::abcdefg::"},
+		{name: "complete suffix", limit: -1, failOnCall: 3, wantN: 7, wantOutput: "::::abcdefg::::"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			output := &limitedTestWriter{limit: tt.limit, err: failure, failOnCall: tt.failOnCall}
+			n, err := NewMultiWriter(output).Write([]byte("abcdefg"))
+			if n != tt.wantN || !errors.Is(err, failure) {
+				t.Errorf("Write() = (%d, %v), want (%d, %v)", n, err, tt.wantN, failure)
+			}
+			if got := output.String(); got != tt.wantOutput {
+				t.Errorf("output = %q, want %q", got, tt.wantOutput)
 			}
 		})
 	}

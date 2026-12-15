@@ -10,12 +10,14 @@ const (
 	ShardTelomeres = "::::"
 	// ShardTelomeresLength is the size of either boundary marker in bytes.
 	ShardTelomeresLength = len(ShardTelomeres)
+	// ShardBodyLength is the encoded shard length before the writer adds telomeres.
+	ShardBodyLength = ShardLength - 2*ShardTelomeresLength
 	// ShardBatchSerialEncodedLength is the size of the batch serial number in bytes.
 	ShardBatchSerialEncodedLength = 5
 	// ShardSerialInBatchEncodedLength is the size of the shard serial number in bytes.
 	ShardSerialInBatchEncodedLength = 1
 	// ShardDataLength is the data capacity of a shard in bytes without both telomeres, batch serial number, shard serial number, and two checksums.
-	ShardDataLength = ShardLength - (2*ShardTelomeresLength + ShardBatchSerialEncodedLength + ShardSerialInBatchEncodedLength + 2*ChecksumLength)
+	ShardDataLength = ShardBodyLength - (ShardBatchSerialEncodedLength + ShardSerialInBatchEncodedLength + 2*ChecksumLength)
 )
 
 type Shard struct {

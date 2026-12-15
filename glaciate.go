@@ -8,7 +8,6 @@ package glaciate
 import (
 	"hash"
 	"hash/crc32"
-	"io"
 )
 
 const (
@@ -30,11 +29,4 @@ var castagnoliTable = crc32.MakeTable(crc32.Castagnoli)
 
 func NewCastagnoliHash() hash.Hash32 {
 	return crc32.New(castagnoliTable)
-}
-
-var telomeres = []byte(ShardTelomeres)
-
-func writeTelomeres(w io.Writer) (err error) {
-	_, err = w.Write(telomeres)
-	return err
 }

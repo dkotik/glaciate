@@ -133,24 +133,21 @@ func TestNewBatch(t *testing.T) {
 				t.Fatal(err)
 			}
 			total := BatchQuorum + int(tt.redundancy)
-			if want := total * ShardLength; len(batch) != want {
+			if want := total * ShardBodyLength; len(batch) != want {
 				t.Fatalf("encoded batch length = %d, want %d", len(batch), want)
 			}
-			if ShardLength != 4096 || ShardDataLength != 4074 {
-				t.Fatalf("format sizes: shard = %d, data = %d; want 4096 and 4074", ShardLength, ShardDataLength)
+			if ShardLength != 4096 || ShardBodyLength != 4088 || ShardDataLength != 4074 {
+				t.Fatalf("format sizes: shard = %d, body = %d, data = %d; want 4096, 4088, and 4074", ShardLength, ShardBodyLength, ShardDataLength)
 			}
 			shards := make([][]byte, total)
 			table := crc32.MakeTable(crc32.Castagnoli)
 			for i := range total {
-				encoded := batch[i*ShardLength : (i+1)*ShardLength]
-				suffixStart := len(encoded) - ShardTelomeresLength
-				checksumStart := suffixStart - ChecksumLength
+				encoded := batch[i*ShardBodyLength : (i+1)*ShardBodyLength]
+				checksumStart := len(encoded) - ChecksumLength
 				finalChecksumStart := checksumStart - ChecksumLength
 				batchSerialStart := finalChecksumStart - ShardBatchSerialEncodedLength
 				shardSerialStart := batchSerialStart - ShardSerialInBatchEncodedLength
-				if string(encoded[:ShardTelomeresLength]) != ShardTelomeres || string(encoded[suffixStart:]) != ShardTelomeres {
-					t.Errorf("shard %d has incorrect telomeres", i)
-				}
+
 				if got := encoded[shardSerialStart]; got != uint8(i) {
 					t.Errorf("shard %d serial = %d, want %d", i, got, i)
 				}
@@ -164,8 +161,8 @@ func TestNewBatch(t *testing.T) {
 				if got := binary.BigEndian.Uint32(encoded[finalChecksumStart:checksumStart]); got != 0 {
 					t.Errorf("shard %d final checksum = %08x, want zero placeholder", i, got)
 				}
-				data := encoded[ShardTelomeresLength:shardSerialStart]
-				if got, want := binary.BigEndian.Uint32(encoded[checksumStart:suffixStart]), crc32.Checksum(data, table); got != want {
+				data := encoded[:shardSerialStart]
+				if got, want := binary.BigEndian.Uint32(encoded[checksumStart:]), crc32.Checksum(data, table); got != want {
 					t.Errorf("shard %d checksum = %08x, want %08x", i, got, want)
 				}
 				shards[i] = data
