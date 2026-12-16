@@ -32,12 +32,9 @@ func main() {
 		Commands: []*cli.Command{
 			{
 				Name:      "inspect",
-				Usage:     "scan each input file or directory for data shards",
+				Usage:     "interactively inspect files or directories for data shards (--output is ignored)",
 				ArgsUsage: "[...FILES]",
-				Flags: []cli.Flag{
-					flagOutput,
-				},
-				// Action: commandInspect,
+				Action:    cmdInspect,
 			},
 			{
 				Name:      "restore",

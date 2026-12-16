@@ -5,9 +5,8 @@
 Build a read-only terminal inspector first, rather than combining inspection,
 encoding, and restoration in one initial interface.
 
-- `cmd/glaciate/main.go` already declares `inspect`, but its action is commented
-  out. Connect that command to the TUI; leave default inflation and `checksum`
-  behavior unchanged.
+- `cmd/glaciate/main.go` connects `inspect` to the TUI through `cmdInspect`;
+  default inflation and `checksum` behavior are unchanged.
 - `cmd/glaciate/inflate.go` writes interleaved shards and can split them between
   files. Physical file position therefore differs from logical batch order.
 - `glaciate.EachShard` reads 4096-byte records, decodes metadata, and invokes
@@ -17,11 +16,13 @@ encoding, and restoration in one initial interface.
   It does not include telomeres or the stored shard checksum itself.
 - `ShardLengthError` and `ShardChecksumError` already provide structured,
   localizable diagnostics.
-- Bubble Tea and its supporting UI libraries are not dependencies yet.
+- The implemented UI pins Bubble Tea v2.4.1, Bubbles v2.2.2, and Lip Gloss v2.1.1.
+  `model.go` owns state/commands, `reader.go` handles bounded I/O, and `view.go`
+  renders the inspector without reading files.
 
-The first release supports browsing explicitly supplied regular files. Directory
-expansion can follow as a separate, cancellable discovery operation, matching
-`inspect`'s existing advertised scope. Do not follow directory symlinks by default.
+The implementation supports regular files and recursive, cancellable directory
+discovery. Symlinks are skipped, and per-path failures remain visible without
+preventing inspection of other discovered sources.
 
 ## 1. CLI integration and package boundaries
 
@@ -148,7 +149,8 @@ and usable dimensions are available, `Update` emits the first page-load command.
 Compute capacity as visible grid columns times visible grid rows, using measured
 terminal-cell widths. Load only records needed for that page, capped by remaining
 records at EOF. If no shard cell fits, render a terminal-too-small message and
-issue no shard read. No neighboring-page prefetch, fixed 64-shard minimum, or
+issue no grid read. A narrow detail-only overlay requests only its one selected
+record when it is not already cached. No neighboring-page prefetch, fixed 64-shard minimum, or
 speculative offscreen loading is permitted.
 
 Keep file offsets and indexes as `int64`; convert only bounded buffer lengths to
@@ -239,8 +241,8 @@ A zero-length file is an empty source, not a fabricated invalid shard.
   the latest desired range, cancels an obsolete request, and emits its replacement
   after the active command's completion message. Never block `Update` while
   waiting, and do not launch manual reader goroutines per key press.
-- Cache only records loaded for previously visible pages, under a fixed byte
-  budget with eviction. No command runs merely to populate the cache. Key cached
+- Cache only records loaded for previously visible pages, under a fixed 64 MiB
+  byte budget with LRU eviction. No command runs merely to populate the cache. Key cached
   records by session and physical index so resize can reuse overlapping ranges.
   Account for both raw bytes and `EachShard`'s separate decoded buffers.
 - Keep all model/cache mutation in `Update`. Workers return results and never
@@ -413,10 +415,11 @@ Use table-driven tests with named subtests and `t.Context()`.
    corruption followed by a valid record, short tail, empty source, read errors,
    cancellation, and bounded reads. Use injected `io.ReaderAt` implementations
    for deterministic delays and errors rather than timing-dependent sleeps.
-   Use a synthetic `ReaderAt` and file metadata to test 100 TB and 100 TiB sizes
-   without creating or scanning enormous fixtures: verify last-page reads,
-   direct distant jumps, partial tails, indexes above 2^31 and 2^32, checked
-   arithmetic near the `int64` limit, and bounded allocations/read ranges.
+   Per the implementation constraint, all file fixtures and reader simulations
+   must remain at or below 1 MB. Do not create, read, scan, or simulate larger
+   file contents. Check large-number pagination using pure integer calculations
+   only, alongside small-file tests for last-page reads, partial tails, exact
+   visible ranges, and bounded allocations. Large-file I/O is not validated.
 2. **Model:** navigation, page boundaries, stale messages, source switching,
    coalescing requests, cache eviction, refresh, and cancellation. Exercise
    `Update` with messages without requiring an interactive terminal. Assert that
@@ -435,13 +438,32 @@ Use table-driven tests with named subtests and `t.Context()`.
 5. **Validation:** full race-enabled Go test suite, vet, and manual checks for
    resize, large files, rapid navigation, corruption, and Ctrl-C cleanup.
 
-Suggested milestones:
+Implementation milestones:
 
-- [ ] Wire `inspect` to an empty Bubble Tea shell with help and clean cancellation.
-- [ ] Implement/test viewport-sized `EachShard` reads inside commands emitted by `Update`, with no offscreen loading.
-- [ ] Add source navigation, paginated shard icon grid, and hex/metadata details.
-- [ ] Implement deterministic green batch gradients and one orangish-red checksum-failure color.
-- [ ] Verify direct pagination and bounded resource use for files of at least 100 TB.
-- [ ] Add cache, stale-result protection, refresh, and small-terminal layouts.
-- [ ] Add full-scan progress and directory discovery.
-- [ ] Consider logical-batch grouping and restoration only after the inspector is reliable.
+- [x] Wire `inspect` to a Bubble Tea shell with help and clean cancellation.
+- [x] Implement/test viewport-sized `EachShard` reads inside commands emitted by `Update`, with no offscreen loading.
+- [x] Add source navigation, paginated shard icon grid, and hex/metadata details.
+- [x] Implement deterministic green batch gradients and one orangish-red checksum-failure color.
+- [x] Implement 64-bit direct pagination and bounded resource use independent of file size; verify arithmetic and small-file behavior without large-file I/O.
+- [x] Add a byte-budgeted LRU cache, stale-result protection, refresh, and small-terminal layouts.
+- [x] Add explicitly requested, cancellable full-scan progress and recursive directory discovery.
+- [x] Consider logical-batch grouping and restoration: retain the read-only inspector boundary. Defer a persistent logical index and restoration to a separately designed feature; CRC32C alone cannot safely identify original files or resolve duplicate shards.
+
+Issues and follow-up validation appended during implementation:
+
+- [ ] Large-file I/O (including 100 TB files) has deliberately not been exercised.
+  All new file fixtures and reader simulations are at most 1 MB, as requested;
+  pure integer metadata tests exercise pagination boundaries without file access.
+- [ ] Manually assess glyph appearance and green/red contrast across real terminal
+  emulators, fonts, light/dark themes, and reduced-color configurations. Automated
+  rendering tests cover width, glyphs, escaping, and monochrome-readable labels;
+  headless program tests exercise alternate-screen restoration and cancellation.
+- [ ] Directory discovery currently reports its results as one completion message;
+  very large directory trees may warrant incremental source-list delivery and an
+  explicit metadata-list budget. File payload paging and scanning remain bounded.
+- [ ] The initial display region is capped at 240 columns by 80 rows to bound
+  rendering and page memory for pathological size messages. Larger terminals use
+  that bounded region rather than filling every available cell.
+- [ ] Misalignment recovery, whole-file BLAKE3 verification, duplicate-aware logical
+  indexing, and restoration are not provided by this inspector. Scans validate
+  records aligned at byte zero and do not resynchronize after inserted/deleted bytes.

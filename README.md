@@ -63,11 +63,35 @@ All the shard metadata fits in about 20 bytes per shard, yet it allows file rest
 
 ## Shard Inspection
 
-Glaciate can produce the list of all data shards in given sources. The index information may be used to attempt manual restoration of damaged shards.
+Open the read-only terminal inspector with encoded files or directories:
 
 ```sh
-glaciate inspect encoded-0-0.gla encoded-0-1.gla > index.json
+glaciate inspect backup.1of2.gla backup.2of2.gla
+glaciate inspect ./backups
 ```
+
+The inspector loads only the shards visible on the current page. `◾` represents
+an unfocused shard and `■` the selection; green gradients identify batch/shard
+serials, while every checksum failure uses the same orangish-red color. Inspect
+physical offsets, decoded metadata, and raw hex/ASCII without modifying sources.
+Corrupt shards do not prevent browsing later records. Directory discovery is
+recursive and skips symlinks.
+
+- Arrows or `h`/`j`/`k`/`l`: navigate the grid; Page Up/Down: change page.
+- Tab/Shift-Tab: switch source/grid/detail focus; up/down selects a source when
+  the source list is focused.
+- Enter: open details; arrows scroll hex rows when details have focus; Escape:
+  return to the grid.
+- `g`: jump to a zero-based shard index, `b:BYTE`, or one-based `p:PAGE`.
+- `r`: refresh metadata and cached records; `s`: explicitly start/stop a full
+  validation scan; `?`: help; `q` or Ctrl-C: quit.
+
+The UI requires terminal input and output; inherited `--output` is ignored.
+Use `glaciate checksum FILE...` for scriptable validation. Inspection checks
+individual shard CRC32C values, not whole-file BLAKE3 or recovery completeness.
+File size and positions use 64-bit arithmetic, and reading/cache memory does not
+scale with the total file size. Large-file I/O has not been exercised: all new
+file fixtures and test reads are limited to 1 MB or less.
 
 ## Inspiration
 
