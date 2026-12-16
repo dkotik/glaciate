@@ -114,8 +114,8 @@ type Batch []Shard
 
 // NewBatch encodes data and parity shard bodies consecutively, including their
 // tags but excluding telomeres, which are added later by the writer.
-// Final-checksum fields remain zero and shard checksums initially cover only
-// shard data; both checksum fields must be updated when output is finalized.
+// Final-checksum fields remain zero and shard checksums initially cover shard
+// data and serial fields; both checksum fields must be updated when output is finalized.
 func NewBatch(
 	chunk PrefixedChunk,
 	redundancy uint8,
@@ -158,11 +158,11 @@ func NewBatch(
 			return nil, err
 		}
 	}
-	for i, data := range shards {
+	for i := range shards {
 		encoded := batch[i*ShardBodyLength : (i+1)*ShardBodyLength]
 		encoded[shardSerialStart] = uint8(i)
 		copy(encoded[batchSerialStart:finalChecksumStart], batchSerial)
-		binary.BigEndian.PutUint32(encoded[shardChecksumStart:], crc32.Checksum(data, castagnoliTable))
+		binary.BigEndian.PutUint32(encoded[shardChecksumStart:], crc32.Checksum(encoded[:finalChecksumStart], castagnoliTable))
 	}
 	return batch, nil
 }

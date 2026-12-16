@@ -260,7 +260,7 @@ func TestNewBatch(t *testing.T) {
 					t.Errorf("shard %d final checksum = %08x, want zero placeholder", i, got)
 				}
 				data := encoded[:shardSerialStart]
-				if got, want := binary.BigEndian.Uint32(encoded[checksumStart:]), crc32.Checksum(data, table); got != want {
+				if got, want := binary.BigEndian.Uint32(encoded[checksumStart:]), crc32.Checksum(encoded[:finalChecksumStart], table); got != want {
 					t.Errorf("shard %d checksum = %08x, want %08x", i, got, want)
 				}
 				shards[i] = data

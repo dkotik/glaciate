@@ -253,7 +253,7 @@ func TestCmdInflate(t *testing.T) {
 				if got := binary.BigEndian.Uint32(shard[crcStart:]); got != wantCRC {
 					t.Errorf("final CRC32C = %08x, want %08x", got, wantCRC)
 				}
-				initial := crc32.Checksum(shard[glaciate.ShardTelomeresLength:glaciate.ShardTelomeresLength+glaciate.ShardDataLength], table)
+				initial := crc32.Checksum(shard[glaciate.ShardTelomeresLength:crcStart], table)
 				if got, want := binary.BigEndian.Uint32(shard[crcStart+glaciate.ChecksumLength:]), crc32.Update(initial, table, finalCRC[:]); got != want {
 					t.Errorf("shard CRC32C = %08x, want %08x", got, want)
 				}

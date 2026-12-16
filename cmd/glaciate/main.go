@@ -31,16 +31,6 @@ func main() {
 		},
 		Commands: []*cli.Command{
 			{
-				Name:      "scatter",
-				Usage:     "break input files into individual shards, one per file",
-				ArgsUsage: "[...FILES]",
-				Flags: []cli.Flag{
-					flagOutput,
-					flagRedundancy,
-				},
-				// Action: commandScatter,
-			},
-			{
 				Name:      "inspect",
 				Usage:     "scan each input file or directory for data shards",
 				ArgsUsage: "[...FILES]",
@@ -60,10 +50,10 @@ func main() {
 			},
 			{
 				Name:      "checksum",
-				Usage:     "output a Castagnoli check sum for each source file",
+				Usage:     "validate and output a Castagnoli check sum for each source file",
 				ArgsUsage: "[...FILES]",
 				Flags:     []cli.Flag{},
-				// Action:    commandChecksum,
+				Action:    cmdChecksum,
 			},
 			{
 				Name:  "version",
