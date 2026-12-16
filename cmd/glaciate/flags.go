@@ -12,8 +12,7 @@ var (
 	flagOutput = &cli.StringFlag{
 		Name:    "output",
 		Aliases: []string{"o"},
-		Value:   ".",
-		Usage:   "`destination` for created files",
+		Usage:   "output `file` (defaults to SOURCE.gla)",
 	}
 
 	flagRedundancy = &cli.FlagBase[uint8, cli.NoConfig, redundancyValue]{

@@ -175,6 +175,29 @@ func TestMultiWriterTelomereErrors(t *testing.T) {
 	}
 }
 
+func TestNewMultiWriterWithoutOutput(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		outputs []io.ReadWriteSeeker
+	}{
+		{name: "nil outputs"},
+		{name: "empty outputs", outputs: []io.ReadWriteSeeker{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			defer func() {
+				if got := recover(); got != "empty output" {
+					t.Errorf("NewMultiWriter() panic = %v, want %q", got, "empty output")
+				}
+			}()
+			NewMultiWriter(tt.outputs...)
+		})
+	}
+}
+
 func TestWriterWithoutOutput(t *testing.T) {
 	t.Parallel()
 
@@ -189,7 +212,8 @@ func TestWriterWithoutOutput(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			err := NewMultiWriter().WriteBatches([][]byte{tt.input})
+			w := &multiWriter{}
+			err := w.WriteBatches([][]byte{tt.input})
 			if !errors.Is(err, tt.wantErr) {
 				t.Errorf("WriteBatches() error = %v, want %v", err, tt.wantErr)
 			}

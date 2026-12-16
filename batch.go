@@ -1,6 +1,7 @@
 package glaciate
 
 import (
+	"bufio"
 	"context"
 	"encoding/binary"
 	"fmt"
@@ -31,6 +32,9 @@ type PrefixedChunk struct {
 
 // EachPrefixedChunk chunks a reader into batches of data, prefixed by a checksum, hash, and padding. The checksum is not computed at this stage, because it should cover the redundancy of the batch data and cover the entire batch including the prefix.
 //
+// The final batch encodes padding+1, including 1 for a full final batch. Empty
+// input produces one final batch containing only padding after the prefix.
+//
 // This operation must be completed sequentially, because the cumulative hash must validate the entire contents of the io.Reader in the correct order.
 //
 // The `rChecksum` is the cumulative checksum for the entire io.Reader as well. It will written into each shard as postscript at the end of writing all the shards.
@@ -46,6 +50,7 @@ func EachPrefixedChunk(
 			n              int // bytes read
 			err            error
 			cumulativeHash = blake3.New(HashLength, nil)
+			reader         = bufio.NewReader(r)
 		)
 		for {
 			select {
@@ -60,22 +65,24 @@ func EachPrefixedChunk(
 
 			buffer = make([]byte, ShardDataLength*BatchQuorum)
 			n, err = io.ReadAtLeast(
-				r, buffer[BatchPrefixLength:],
+				reader, buffer[BatchPrefixLength:],
 				ShardDataLength*BatchQuorum-BatchPrefixLength,
 			)
 
+			if err == nil {
+				// Retain lookahead for the next batch while detecting a full final batch.
+				_, err = reader.Peek(1)
+			}
+
 			switch err {
 			case nil:
-				// full batch: n == len(buffer) without padding
-			case io.ErrUnexpectedEOF:
+				// Full, non-final batch.
+			case io.EOF, io.ErrUnexpectedEOF:
 				padding := ShardDataLength*BatchQuorum - BatchPrefixLength - n + 1
 				binary.BigEndian.PutUint16(
 					buffer[ChecksumLength+HashLength:],
 					uint16(padding),
 				)
-			case io.EOF: // no data remains
-				binary.BigEndian.PutUint16(buffer[ChecksumLength+HashLength:], 1)
-				return
 			default: // read failed
 				yield(PrefixedChunk{
 					BatchSerialNumber: serial,
@@ -93,6 +100,9 @@ func EachPrefixedChunk(
 				BatchSerialNumber: serial,
 				Chunk:             buffer,
 			}, nil) {
+				return
+			}
+			if err != nil {
 				return
 			}
 			serial++

@@ -2,7 +2,9 @@ package glaciate
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"io"
@@ -31,9 +33,10 @@ func TestEachPrefixedChunk(t *testing.T) {
 	const dataLength = batchLength - BatchPrefixLength
 	multiple := bytes.Repeat(original, 1+2*dataLength/len(original))
 	tests := []struct {
-		name       string
-		data       []byte
-		fragmented bool
+		name        string
+		data        []byte
+		fragmented  bool
+		eofWithData bool
 	}{
 		{name: "lorem ipsum", data: original},
 		{name: "multiple batches with padding", data: multiple},
@@ -42,8 +45,15 @@ func TestEachPrefixedChunk(t *testing.T) {
 		{name: "one byte of padding", data: multiple[:dataLength-1]},
 		{name: "one byte after full batch", data: multiple[:dataLength+1]},
 		{name: "short reader writes", data: multiple, fragmented: true},
+		{name: "fragmented one full batch", data: multiple[:dataLength], fragmented: true},
+		{name: "fragmented two full batches", data: multiple[:2*dataLength], fragmented: true},
+		{name: "fragmented one byte of padding", data: multiple[:dataLength-1], fragmented: true},
+		{name: "fragmented one byte after full batch", data: multiple[:dataLength+1], fragmented: true},
+		{name: "one full batch with EOF", data: multiple[:dataLength], eofWithData: true},
+		{name: "two full batches with EOF", data: multiple[:2*dataLength], eofWithData: true},
 		{name: "single byte", data: original[:1]},
 		{name: "empty input"},
+		{name: "fragmented empty input", fragmented: true},
 	}
 
 	for _, tt := range tests {
@@ -54,10 +64,14 @@ func TestEachPrefixedChunk(t *testing.T) {
 			if tt.fragmented {
 				reader = iotest.OneByteReader(reader)
 			}
-			wantBatches := (len(tt.data) + dataLength - 1) / dataLength
+			if tt.eofWithData {
+				reader = iotest.DataErrReader(reader)
+			}
+			wantBatches := max(1, (len(tt.data)+dataLength-1)/dataLength)
+			checksum := NewCastagnoliHash()
 			var recovered []byte
 			batches := 0
-			for chunk, err := range EachPrefixedChunk(t.Context(), reader, NewCastagnoliHash()) {
+			for chunk, err := range EachPrefixedChunk(t.Context(), reader, checksum) {
 				batches++
 				if err != nil {
 					t.Fatalf("batch %d: %v", batches, err)
@@ -92,6 +106,9 @@ func TestEachPrefixedChunk(t *testing.T) {
 				}
 
 				recovered = append(recovered, batch[BatchPrefixLength:end]...)
+				if got, want := checksum.Sum32(), crc32.Checksum(tt.data[:len(recovered)], castagnoliTable); got != want {
+					t.Errorf("batch %d cumulative checksum = %08x, want %08x", batches, got, want)
+				}
 				wantHash := blake3.Sum256(tt.data[:len(recovered)])
 				if got := batch[ChecksumLength : ChecksumLength+HashLength]; !bytes.Equal(got, wantHash[:]) {
 					t.Errorf("batch %d cumulative BLAKE3 = %x, want %x", batches, got, wantHash)
@@ -106,6 +123,77 @@ func TestEachPrefixedChunk(t *testing.T) {
 			}
 			if got, want := blake3.Sum256(recovered), blake3.Sum256(tt.data); got != want {
 				t.Errorf("recovered BLAKE3 = %x, want %x", got, want)
+			}
+		})
+	}
+}
+
+func TestEachPrefixedChunkStops(t *testing.T) {
+	t.Parallel()
+
+	const dataLength = ShardDataLength*BatchQuorum - BatchPrefixLength
+	tests := []struct {
+		name         string
+		cancelBefore bool
+		stop         bool
+	}{
+		{name: "consumer stops", stop: true},
+		{name: "canceled before reading", cancelBefore: true},
+		{name: "canceled after first batch"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			data := bytes.Repeat([]byte{0x5a}, 3*dataLength)
+			reader := bytes.NewReader(data)
+			checksum := NewCastagnoliHash()
+			remaining := reader.Len()
+			if tt.cancelBefore {
+				cancel()
+			}
+			var batches, failures int
+			for chunk, err := range EachPrefixedChunk(ctx, reader, checksum) {
+				if err != nil {
+					failures++
+					if !errors.Is(err, context.Canceled) {
+						t.Fatalf("iterator error = %v, want context.Canceled", err)
+					}
+					if chunk.BatchSerialNumber != uint64(batches) {
+						t.Errorf("error batch serial = %d, want %d", chunk.BatchSerialNumber, batches)
+					}
+					continue
+				}
+				batches++
+				if tt.cancelBefore || batches > 1 {
+					t.Fatal("iterator yielded data after cancellation")
+				}
+				remaining = reader.Len()
+				if remaining == 0 {
+					t.Fatal("iterator drained input before yielding the first batch")
+				}
+				if tt.stop {
+					break
+				}
+				cancel()
+			}
+			wantBatches, wantFailures := 1, 1
+			if tt.cancelBefore {
+				wantBatches = 0
+			}
+			if tt.stop {
+				wantFailures = 0
+			}
+			if batches != wantBatches || failures != wantFailures {
+				t.Errorf("batches, errors = %d, %d, want %d, %d", batches, failures, wantBatches, wantFailures)
+			}
+			if reader.Len() != remaining {
+				t.Error("iterator read more input after stopping or cancellation")
+			}
+			if got, want := checksum.Sum32(), crc32.Checksum(data[:wantBatches*dataLength], castagnoliTable); got != want {
+				t.Errorf("cumulative checksum = %08x, want %08x", got, want)
 			}
 		})
 	}
