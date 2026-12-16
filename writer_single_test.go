@@ -26,10 +26,11 @@ func TestSingleWriterWriteBatches(t *testing.T) {
 		{name: "empty batches", batches: [][]byte{nil, {}}, limit: -1},
 		{name: "multiple batches", batches: [][]byte{[]byte("abc"), nil, []byte("def")}, limit: -1, want: "::::abc::::::::def::::"},
 		{name: "multiple shards", batches: [][]byte{bytes.Repeat(body, 2)}, limit: -1, want: framedBody + framedBody},
-		{name: "short writes", batches: [][]byte{body}, limit: 2, want: framedBody},
+		{name: "short body writes", batches: [][]byte{body}, limit: 4, want: framedBody},
+		{name: "short prefix write", batches: [][]byte{body}, limit: 2, want: "::", wantErr: io.ErrShortWrite},
 		{name: "no progress", batches: [][]byte{body}, limit: 0, wantErr: io.ErrShortWrite},
 		{name: "prefix error", batches: [][]byte{body}, limit: 2, outputErr: failure, failOnCall: 1, want: "::", wantErr: failure},
-		{name: "body error", batches: [][]byte{body, []byte("must not be written")}, limit: 2, outputErr: failure, failOnCall: 3, want: "::::aa", wantErr: failure},
+		{name: "body error", batches: [][]byte{body, []byte("must not be written")}, limit: 4, outputErr: failure, failOnCall: 2, want: "::::aaaa", wantErr: failure},
 		{name: "suffix error", batches: [][]byte{body, []byte("must not be written")}, limit: -1, outputErr: failure, failOnCall: 3, want: framedBody, wantErr: failure},
 	}
 	for _, tt := range tests {

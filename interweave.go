@@ -7,6 +7,9 @@ package glaciate
 // allocations; batch lengths and backing arrays are preserved.
 // Interweave panics if columnCount is zero or a batch contains an incomplete shard.
 func Interweave(bs [][]byte, columnCount uint8) {
+	if columnCount == 0 {
+		panic("interweave column count must be positive")
+	}
 	columns := int(columnCount)
 	total := 0
 	for _, batch := range bs {

@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/dkotik/glaciate"
 	"github.com/urfave/cli/v3"
@@ -33,16 +35,44 @@ func cmdInflate(ctx context.Context, c *cli.Command) (err error) {
 	if c.IsSet(flagOutput.Name) {
 		destination = c.String(flagOutput.Name)
 	}
-	// Never truncate an existing file, including the source itself.
-	output, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
-	if err != nil {
-		return err
+	splitCount := int(c.Uint8(flagSplit.Name))
+	if splitCount == 0 {
+		return fmt.Errorf("split must be at least 1")
 	}
-	defer func() { err = errors.Join(err, output.Close()) }()
+	outputs := make([]io.ReadWriteSeeker, splitCount)
+	ready := false
+	for i := range outputs {
+		path := splitOutputPath(destination, i+1, splitCount)
+		// Never truncate an existing file, including the source itself.
+		output, openErr := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+		if openErr != nil {
+			return openErr
+		}
+		defer func() {
+			err = errors.Join(err, output.Close())
+			if !ready {
+				err = errors.Join(err, os.Remove(path))
+			}
+		}()
+		outputs[i] = output
+	}
+	ready = true
 
 	percent := int(c.Uint8(flagRedundancy.Name))
 	redundancy := uint8((glaciate.BatchQuorum*percent + 99) / 100)
-	return inflate(ctx, glaciate.NewMultiWriter(output), source, redundancy)
+	return inflate(ctx, glaciate.NewMultiWriter(outputs...), source, redundancy)
+}
+
+func splitOutputPath(destination string, index, count int) string {
+	if count == 1 {
+		return destination
+	}
+	extension := filepath.Ext(destination)
+	base := strings.TrimSuffix(destination, extension)
+	if extension == "" {
+		extension = ".gla"
+	}
+	return fmt.Sprintf("%s.%dof%d%s", base, index, count, extension)
 }
 
 func inflate(

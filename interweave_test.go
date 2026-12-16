@@ -107,6 +107,8 @@ func TestInterweaveInvalidInput(t *testing.T) {
 		lengths []int
 	}{
 		{name: "zero columns", columns: 0},
+		{name: "zero columns with empty batch", columns: 0, lengths: []int{0}},
+		{name: "zero columns with shards", columns: 0, lengths: []int{ShardBodyLength}},
 		{name: "partial shard", columns: 3, lengths: []int{ShardBodyLength - 1}},
 		{name: "trailing byte", columns: 3, lengths: []int{ShardBodyLength + 1}},
 		{name: "partial later batch", columns: 3, lengths: []int{3 * ShardBodyLength, ShardBodyLength - 1}},

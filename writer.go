@@ -79,21 +79,24 @@ func NewMultiWriter(output ...io.ReadWriteSeeker) BatchWriter {
 	return &multiWriter{output: output}
 }
 
-// WriteBatches writes batches in order, stopping at the first output error.
+// WriteBatches distributes shard bodies round-robin across outputs, stopping at
+// the first output error without advancing past the failed record.
 func (w *multiWriter) WriteBatches(batches [][]byte) error {
 	for _, batch := range batches {
-		if len(batch) == 0 {
-			continue
-		}
-		if w.cursor < 0 || w.cursor >= len(w.output) {
-			return io.ErrClosedPipe
-		}
-		checksum, err := write(w.output[w.cursor], batch)
-		if checksum != nil {
-			w.lastBatchChecksum = checksum
-		}
-		if err != nil {
-			return err
+		for len(batch) > 0 {
+			if w.cursor < 0 || w.cursor >= len(w.output) {
+				return io.ErrClosedPipe
+			}
+			end := min(ShardBodyLength, len(batch))
+			checksum, err := write(w.output[w.cursor], batch[:end])
+			if checksum != nil {
+				w.lastBatchChecksum = checksum
+			}
+			if err != nil {
+				return err
+			}
+			w.cursor = (w.cursor + 1) % len(w.output)
+			batch = batch[end:]
 		}
 	}
 	return nil

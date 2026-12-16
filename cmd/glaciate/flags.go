@@ -15,6 +15,13 @@ var (
 		Usage:   "output `file` (defaults to SOURCE.gla)",
 	}
 
+	flagSplit = &cli.FlagBase[uint8, cli.NoConfig, splitValue]{
+		Name:    "split",
+		Aliases: []string{"s"},
+		Value:   1,
+		Usage:   "split output into multiple files (default: 1)",
+	}
+
 	flagRedundancy = &cli.FlagBase[uint8, cli.NoConfig, redundancyValue]{
 		Name:    "redundancy",
 		Aliases: []string{"r"},
@@ -22,6 +29,39 @@ var (
 		Usage:   "redundant shards as a whole-number `percentage` of quorum shards, rounded up (requires %)",
 	}
 )
+
+type splitValue struct {
+	value *uint8
+}
+
+func (splitValue) Create(value uint8, destination *uint8, _ cli.NoConfig) cli.Value {
+	*destination = value
+	return &splitValue{value: destination}
+}
+
+func (splitValue) ToString(value uint8) string {
+	return strconv.FormatUint(uint64(value), 10)
+}
+
+func (v *splitValue) Set(input string) error {
+	value, err := strconv.ParseUint(input, 10, 8)
+	if err != nil {
+		return fmt.Errorf("split must be a whole-number file count from 1 to 255: %w", err)
+	}
+	if value == 0 {
+		return fmt.Errorf("split must be a whole-number file count from 1 to 255")
+	}
+	*v.value = uint8(value)
+	return nil
+}
+
+func (v *splitValue) Get() any {
+	return *v.value
+}
+
+func (v *splitValue) String() string {
+	return v.ToString(*v.value)
+}
 
 type redundancyValue struct {
 	value *uint8

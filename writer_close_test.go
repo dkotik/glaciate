@@ -6,8 +6,87 @@ import (
 	"errors"
 	"hash/crc32"
 	"io"
+	"os"
 	"testing"
 )
+
+func TestMultiWriterFinalizeFiles(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		outputs int
+		shards  int
+	}{
+		{name: "two files with uneven shard counts", outputs: 2, shards: 5},
+		{name: "three files across calls and batches", outputs: 3, shards: 7},
+		{name: "unused files", outputs: 3, shards: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			directory := t.TempDir()
+			files := make([]*os.File, tt.outputs)
+			destinations := make([]io.ReadWriteSeeker, tt.outputs)
+			for i := range files {
+				file, err := os.CreateTemp(directory, "output-*")
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { file.Close() })
+				files[i], destinations[i] = file, file
+			}
+
+			finalChecksum := []byte{0x12, 0x34, 0x56, 0x78}
+			batches := make([][]byte, tt.shards)
+			want := make([][]byte, tt.outputs)
+			for i := range batches {
+				body := bytes.Repeat([]byte{byte(i + 1)}, ShardBodyLength)
+				if i == len(batches)-1 {
+					copy(body, finalChecksum)
+					body[ShardDataLength] = 0
+					binary.BigEndian.PutUint16(body[ChecksumLength+HashLength:], 1)
+				}
+				finalOffset := len(body) - 2*ChecksumLength
+				crcOffset := len(body) - ChecksumLength
+				clear(body[finalOffset:])
+				binary.BigEndian.PutUint32(body[crcOffset:], crc32.Checksum(body[:finalOffset], castagnoliTable))
+				batches[i] = body
+
+				expected := bytes.Clone(body)
+				copy(expected[finalOffset:crcOffset], finalChecksum)
+				binary.BigEndian.PutUint32(expected[crcOffset:], crc32.Checksum(expected[:crcOffset], castagnoliTable))
+				destination := i % tt.outputs
+				want[destination] = append(want[destination], ShardTelomeres...)
+				want[destination] = append(want[destination], expected...)
+				want[destination] = append(want[destination], ShardTelomeres...)
+			}
+			w := NewMultiWriter(destinations...)
+			midpoint := len(batches) / 2
+			if err := w.WriteBatches(batches[:midpoint]); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.WriteBatches(batches[midpoint:]); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Close(t.Context()); err != nil {
+				t.Fatalf("Close() = %v", err)
+			}
+			for i, file := range files {
+				if _, err := file.Stat(); err != nil {
+					t.Errorf("Close() closed underlying file %d: %v", i, err)
+				}
+				got, err := os.ReadFile(file.Name())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(got, want[i]) {
+					t.Errorf("output %d differs from routed records with shared final checksum and updated shard CRCs (length %d, want %d)", i, len(got), len(want[i]))
+				}
+			}
+		})
+	}
+}
 
 func TestBatchWriterFinalChecksum(t *testing.T) {
 	t.Parallel()
@@ -87,6 +166,59 @@ func TestBatchWriterFinalChecksum(t *testing.T) {
 					}
 				})
 			}
+		})
+	}
+}
+
+func TestBatchWriterCloseFinalizationErrors(t *testing.T) {
+	t.Parallel()
+
+	failure := errors.New("finalization failed")
+	tests := []struct {
+		name      string
+		outputs   int
+		failIndex int
+		operation string
+	}{
+		{name: "single seek error", outputs: 1, operation: "seek"},
+		{name: "single read error", outputs: 1, operation: "read"},
+		{name: "single write error", outputs: 1, operation: "write"},
+		{name: "first output error", outputs: 2, operation: "seek"},
+		{name: "second output error", outputs: 2, failIndex: 1, operation: "read"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			outputs := make([]finalizeTestOutput, tt.outputs)
+			destinations := make([]io.ReadWriteSeeker, tt.outputs)
+			for i := range outputs {
+				destinations[i] = &outputs[i]
+			}
+			w := NewMultiWriter(destinations...)
+			shard := make([]byte, ShardBodyLength)
+			binary.BigEndian.PutUint32(shard, 0x12345678)
+			binary.BigEndian.PutUint16(shard[ChecksumLength+HashLength:], 1)
+			batches := make([][]byte, len(outputs))
+			batches[0] = shard
+			for i := 1; i < len(batches); i++ {
+				batches[i] = make([]byte, ShardBodyLength)
+			}
+			if err := w.WriteBatches(batches); err != nil {
+				t.Fatal(err)
+			}
+			failed := &outputs[tt.failIndex]
+			switch tt.operation {
+			case "seek":
+				failed.failSeekAt, failed.seekErr = 1, failure
+			case "read":
+				failed.readErr = failure
+			case "write":
+				failed.writeErr = failure
+			}
+			if err := w.Close(t.Context()); !errors.Is(err, failure) {
+				t.Errorf("Close() = %v, want %v", err, failure)
+			}
+
 		})
 	}
 }

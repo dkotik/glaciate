@@ -9,6 +9,77 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
+func TestSplitFlag(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		args    []string
+		want    uint8
+		wantErr bool
+	}{
+		{name: "default", want: 1},
+		{name: "one file", args: []string{"--split", "1"}, want: 1},
+		{name: "multiple files", args: []string{"--split", "8"}, want: 8},
+		{name: "alias", args: []string{"-s", "3"}, want: 3},
+		{name: "equals syntax", args: []string{"--split=12"}, want: 12},
+		{name: "maximum", args: []string{"--split", "255"}, want: 255},
+		{name: "zero", args: []string{"--split", "0"}, wantErr: true},
+		{name: "empty", args: []string{"--split="}, wantErr: true},
+		{name: "negative", args: []string{"--split", "-1"}, wantErr: true},
+		{name: "overflow", args: []string{"--split", "256"}, wantErr: true},
+		{name: "fraction", args: []string{"--split", "1.5"}, wantErr: true},
+		{name: "non numeric", args: []string{"--split", "abc"}, wantErr: true},
+		{name: "percentage", args: []string{"--split", "35%"}, wantErr: true},
+		{name: "whitespace", args: []string{"--split", " 8"}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			flag := *flagSplit
+			called := false
+			command := &cli.Command{
+				Name: "test", Flags: []cli.Flag{&flag}, Writer: io.Discard, ErrWriter: io.Discard,
+				Action: func(_ context.Context, c *cli.Command) error {
+					called = true
+					value, ok := c.Value("split").(uint8)
+					if !ok {
+						t.Fatalf("split has type %T, want uint8", c.Value("split"))
+					}
+					if value != tt.want || c.Uint8("split") != tt.want {
+						t.Errorf("split = %d, want %d", value, tt.want)
+					}
+					return nil
+				},
+			}
+			err := command.Run(t.Context(), append([]string{"test"}, tt.args...))
+			if tt.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "whole-number file count from 1 to 255") {
+					t.Fatalf("Run() = %v, want invalid file-count error", err)
+				}
+				if called {
+					t.Error("action ran despite invalid split count")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !called {
+				t.Error("action did not run")
+			}
+		})
+	}
+}
+
+func TestSplitFlagDefaultText(t *testing.T) {
+	t.Parallel()
+
+	if got := flagSplit.GetValue(); got != "1" {
+		t.Errorf("default text = %q, want %q", got, "1")
+	}
+}
+
 func TestRedundancyFlag(t *testing.T) {
 	t.Parallel()
 

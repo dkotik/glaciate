@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"hash/crc32"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -211,10 +213,10 @@ func TestCmdInflate(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			outputFlag, redundancyFlag := *flagOutput, *flagRedundancy
+			outputFlag, redundancyFlag, splitFlag := *flagOutput, *flagRedundancy, *flagSplit
 			var stdout bytes.Buffer
 			command := &cli.Command{
-				Name: "glaciate", Flags: []cli.Flag{&outputFlag, &redundancyFlag},
+				Name: "glaciate", Flags: []cli.Flag{&outputFlag, &redundancyFlag, &splitFlag},
 				Writer: &stdout, ErrWriter: io.Discard, Action: cmdInflate,
 			}
 			err := command.Run(t.Context(), append(args, source))
@@ -263,5 +265,149 @@ func TestCmdInflate(t *testing.T) {
 				t.Fatal("source file was changed")
 			}
 		})
+	}
+}
+
+func TestSplitOutputPath(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		destination string
+		index       int
+		count       int
+		want        string
+	}{
+		{name: "single output", destination: "source.txt.gla", index: 1, count: 1, want: "source.txt.gla"},
+		{name: "single extensionless output", destination: "archive", index: 1, count: 1, want: "archive"},
+		{name: "default extension", destination: "source.txt.gla", index: 1, count: 3, want: "source.txt.1of3.gla"},
+		{name: "existing extension", destination: "archive.bin", index: 2, count: 3, want: "archive.2of3.bin"},
+		{name: "no extension", destination: "archive", index: 3, count: 3, want: "archive.3of3.gla"},
+		{name: "multiple extensions", destination: "archive.tar.gla", index: 1, count: 2, want: "archive.tar.1of2.gla"},
+		{name: "directory with dot", destination: filepath.Join("dir.name", "archive"), index: 1, count: 2, want: filepath.Join("dir.name", "archive.1of2.gla")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := splitOutputPath(tt.destination, tt.index, tt.count); got != tt.want {
+				t.Errorf("splitOutputPath() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func runSplitInflateCommand(t *testing.T, source string, args ...string) error {
+	t.Helper()
+	outputFlag, redundancyFlag, splitFlag := *flagOutput, *flagRedundancy, *flagSplit
+	command := &cli.Command{
+		Name: "glaciate", Flags: []cli.Flag{&outputFlag, &redundancyFlag, &splitFlag},
+		Writer: io.Discard, ErrWriter: io.Discard, Action: cmdInflate,
+	}
+	return command.Run(t.Context(), append(append([]string{"glaciate", "--redundancy", "20%"}, args...), source))
+}
+
+func TestCmdInflateSplit(t *testing.T) {
+	t.Parallel()
+
+	const capacity = glaciate.ShardDataLength*glaciate.BatchQuorum - glaciate.BatchPrefixLength
+	tests := []struct {
+		name   string
+		output string
+		count  int
+		length int
+	}{
+		{name: "default names", count: 3, length: 100},
+		{name: "explicit extension", output: "archive.bin", count: 2, length: capacity + 1},
+		{name: "explicit no extension", output: "archive", count: 3, length: 100},
+		{name: "more files than shards", count: 12, length: 100},
+		{name: "multiple interweaving groups", count: 3, length: 9*capacity + 17},
+		{name: "empty source", count: 2},
+		{name: "one output", output: "single.bin", count: 1, length: 100},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			directory := t.TempDir()
+			source := filepath.Join(directory, "source.txt")
+			original := make([]byte, tt.length)
+			for i := range original {
+				original[i] = byte(i)
+			}
+			if err := os.WriteFile(source, original, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			baselinePath := filepath.Join(directory, "baseline.gla")
+			if err := runSplitInflateCommand(t, source, "--output", baselinePath); err != nil {
+				t.Fatal(err)
+			}
+			baseline, err := os.ReadFile(baselinePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"--split", strconv.Itoa(tt.count)}
+			if tt.output != "" {
+				args = append(args, "--output", filepath.Join(directory, tt.output))
+			}
+			if err := runSplitInflateCommand(t, source, args...); err != nil {
+				t.Fatal(err)
+			}
+			files := make([][]byte, tt.count)
+			totalShards := len(baseline) / glaciate.ShardLength
+			for i := range files {
+				// Derive expected filenames independently of splitOutputPath.
+				name := fmt.Sprintf("source.txt.%dof%d.gla", i+1, tt.count)
+				if tt.output == "archive.bin" {
+					name = fmt.Sprintf("archive.%dof%d.bin", i+1, tt.count)
+				} else if tt.output == "archive" {
+					name = fmt.Sprintf("archive.%dof%d.gla", i+1, tt.count)
+				} else if tt.count == 1 {
+					name = tt.output
+				}
+				files[i], err = os.ReadFile(filepath.Join(directory, name))
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantShards := (totalShards + tt.count - 1 - i) / tt.count
+				if got, want := len(files[i]), wantShards*glaciate.ShardLength; got != want {
+					t.Fatalf("split %d length = %d, want %d", i+1, got, want)
+				}
+			}
+			var reconstructed []byte
+			for i := range totalShards {
+				offset := (i / tt.count) * glaciate.ShardLength
+				reconstructed = append(reconstructed, files[i%tt.count][offset:offset+glaciate.ShardLength]...)
+			}
+			if !bytes.Equal(reconstructed, baseline) {
+				t.Error("split outputs do not reproduce the complete, finalized single-file encoding")
+			}
+			if got, err := os.ReadFile(source); err != nil || !bytes.Equal(got, original) {
+				t.Fatal("source changed during split encoding")
+			}
+		})
+	}
+}
+
+func TestCmdInflateSplitExistingOutput(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+	source := filepath.Join(directory, "source.txt")
+	if err := os.WriteFile(source, []byte("source"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	collision := source + ".2of3.gla"
+	if err := os.WriteFile(collision, []byte("preserve"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runSplitInflateCommand(t, source, "--split", "3"); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("Run() = %v, want file-exists error", err)
+	}
+	if got, err := os.ReadFile(collision); err != nil || string(got) != "preserve" {
+		t.Fatal("existing output was modified")
+	}
+	for _, path := range []string{source + ".1of3.gla", source + ".3of3.gla"} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("partial output %s remains after creation failure: %v", path, err)
+		}
 	}
 }

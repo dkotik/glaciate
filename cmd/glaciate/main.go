@@ -27,18 +27,9 @@ func main() {
 		Flags: []cli.Flag{
 			flagOutput,
 			flagRedundancy,
+			flagSplit,
 		},
 		Commands: []*cli.Command{
-			{
-				Name:      "split",
-				Usage:     "break input files into pieces, only a quorum of which is needed to recover each original file",
-				ArgsUsage: "[...FILES]",
-				Flags: []cli.Flag{
-					flagOutput,
-					flagRedundancy,
-				},
-				// Action: commandSplit,
-			},
 			{
 				Name:      "scatter",
 				Usage:     "break input files into individual shards, one per file",

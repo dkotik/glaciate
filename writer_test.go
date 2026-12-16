@@ -2,10 +2,64 @@ package glaciate
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
+	"hash/crc32"
 	"io"
 	"testing"
 )
+
+// testWriteSeeker keeps writer tests in memory while supporting output rewrites.
+type testWriteSeeker struct {
+	data   []byte
+	offset int64
+}
+
+func (w *testWriteSeeker) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	end := int(w.offset) + len(p)
+	if end > len(w.data) {
+		w.data = append(w.data, make([]byte, end-len(w.data))...)
+	}
+	copy(w.data[int(w.offset):end], p)
+	w.offset = int64(end)
+	return len(p), nil
+}
+
+func (w *testWriteSeeker) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if w.offset >= int64(len(w.data)) {
+		return 0, io.EOF
+	}
+	n := copy(p, w.data[int(w.offset):])
+	w.offset += int64(n)
+	return n, nil
+}
+
+func (w *testWriteSeeker) Seek(offset int64, whence int) (int64, error) {
+	switch whence {
+	case io.SeekStart:
+	case io.SeekCurrent:
+		offset += w.offset
+	case io.SeekEnd:
+		offset += int64(len(w.data))
+	default:
+		return w.offset, errors.New("invalid seek origin")
+	}
+	if offset < 0 {
+		return w.offset, errors.New("negative seek offset")
+	}
+	w.offset = offset
+	return offset, nil
+}
+
+func (w *testWriteSeeker) Bytes() []byte  { return w.data }
+func (w *testWriteSeeker) Len() int       { return len(w.data) }
+func (w *testWriteSeeker) String() string { return string(w.data) }
 
 type limitedTestWriter struct {
 	testWriteSeeker
@@ -13,12 +67,16 @@ type limitedTestWriter struct {
 	err        error
 	calls      int
 	failOnCall int
+	failLimit  int
 }
 
 func (w *limitedTestWriter) Write(p []byte) (int, error) {
 	w.calls++
 	if w.limit >= 0 && len(p) > w.limit {
 		p = p[:w.limit]
+	}
+	if w.calls == w.failOnCall && w.failLimit > 0 && len(p) > w.failLimit {
+		p = p[:w.failLimit]
 	}
 	n, _ := w.testWriteSeeker.Write(p)
 	if w.failOnCall == 0 || w.calls == w.failOnCall {
@@ -75,13 +133,13 @@ func TestMultiWriterWriteBatches(t *testing.T) {
 	tests := []struct {
 		name    string
 		batches []string
-		want    string
+		want    [2]string
 	}{
 		{name: "nil batches"},
 		{name: "empty batch", batches: []string{""}},
-		{name: "one batch", batches: []string{"abc"}, want: "::::abc::::"},
-		{name: "multiple batches", batches: []string{"abc", "def"}, want: "::::abc::::::::def::::"},
-		{name: "skip empty batches", batches: []string{"", "abc", "", "def", ""}, want: "::::abc::::::::def::::"},
+		{name: "one batch", batches: []string{"abc"}, want: [2]string{"::::abc::::", ""}},
+		{name: "multiple batches", batches: []string{"abc", "def"}, want: [2]string{"::::abc::::", "::::def::::"}},
+		{name: "skip empty batches", batches: []string{"", "abc", "", "def", ""}, want: [2]string{"::::abc::::", "::::def::::"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -90,12 +148,14 @@ func TestMultiWriterWriteBatches(t *testing.T) {
 			for i, batch := range tt.batches {
 				batches[i] = []byte(batch)
 			}
-			var output testWriteSeeker
-			if err := NewMultiWriter(&output, &testWriteSeeker{}).WriteBatches(batches); err != nil {
+			var outputs [2]testWriteSeeker
+			if err := NewMultiWriter(&outputs[0], &outputs[1]).WriteBatches(batches); err != nil {
 				t.Fatalf("WriteBatches() error = %v", err)
 			}
-			if got := output.String(); got != tt.want {
-				t.Errorf("output = %q, want %q", got, tt.want)
+			for i := range outputs {
+				if got := outputs[i].String(); got != tt.want[i] {
+					t.Errorf("output %d = %q, want %q", i, got, tt.want[i])
+				}
 			}
 		})
 	}
@@ -114,8 +174,8 @@ func TestMultiWriterTelomeres(t *testing.T) {
 		{name: "one shard", length: ShardBodyLength, limit: -1},
 		{name: "multiple shards", length: 3 * ShardBodyLength, limit: -1},
 		{name: "partial final shard", length: ShardBodyLength + 7, limit: -1},
-		{name: "short writes", length: 2 * ShardBodyLength, limit: 2},
-		{name: "one byte writes", length: ShardBodyLength, limit: 1},
+		{name: "short body writes", length: 2 * ShardBodyLength, limit: ShardTelomeresLength},
+		{name: "uneven short body writes", length: ShardBodyLength, limit: ShardTelomeresLength + 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -124,18 +184,21 @@ func TestMultiWriterTelomeres(t *testing.T) {
 			for i := range input {
 				input[i] = byte(i)
 			}
-			var want bytes.Buffer
+			var want [2]bytes.Buffer
 			for start := 0; start < len(input); start += ShardBodyLength {
-				want.WriteString(ShardTelomeres)
-				want.Write(input[start:min(start+ShardBodyLength, len(input))])
-				want.WriteString(ShardTelomeres)
+				destination := &want[(start/ShardBodyLength)%len(want)]
+				destination.WriteString(ShardTelomeres)
+				destination.Write(input[start:min(start+ShardBodyLength, len(input))])
+				destination.WriteString(ShardTelomeres)
 			}
-			output := &limitedTestWriter{limit: tt.limit}
-			if err := NewMultiWriter(output, &testWriteSeeker{}).WriteBatches([][]byte{input}); err != nil {
+			outputs := [2]*limitedTestWriter{{limit: tt.limit}, {limit: tt.limit}}
+			if err := NewMultiWriter(outputs[0], outputs[1]).WriteBatches([][]byte{input}); err != nil {
 				t.Fatalf("WriteBatches() error = %v", err)
 			}
-			if !bytes.Equal(output.Bytes(), want.Bytes()) {
-				t.Error("output does not contain each shard body framed by telomeres")
+			for i := range outputs {
+				if !bytes.Equal(outputs[i].Bytes(), want[i].Bytes()) {
+					t.Errorf("output %d does not contain its shard bodies framed by telomeres", i)
+				}
 			}
 		})
 	}
@@ -149,18 +212,19 @@ func TestMultiWriterTelomereErrors(t *testing.T) {
 		name       string
 		limit      int
 		failOnCall int
+		failLimit  int
 		wantOutput string
 	}{
 		{name: "partial prefix", limit: 2, failOnCall: 1, wantOutput: "::"},
 		{name: "complete prefix", limit: -1, failOnCall: 1, wantOutput: "::::"},
-		{name: "partial body", limit: 2, failOnCall: 3, wantOutput: "::::ab"},
-		{name: "partial suffix", limit: 2, failOnCall: 7, wantOutput: "::::abcdefg::"},
+		{name: "partial body", limit: -1, failOnCall: 2, failLimit: 2, wantOutput: "::::ab"},
+		{name: "partial suffix", limit: -1, failOnCall: 3, failLimit: 2, wantOutput: "::::abcdefg::"},
 		{name: "complete suffix", limit: -1, failOnCall: 3, wantOutput: "::::abcdefg::::"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			output := &limitedTestWriter{limit: tt.limit, err: failure, failOnCall: tt.failOnCall}
+			output := &limitedTestWriter{limit: tt.limit, err: failure, failOnCall: tt.failOnCall, failLimit: tt.failLimit}
 			err := NewMultiWriter(output, &testWriteSeeker{}).WriteBatches([][]byte{[]byte("abcdefg"), []byte("must not be written")})
 			if !errors.Is(err, failure) {
 				t.Errorf("WriteBatches() error = %v, want %v", err, failure)
@@ -218,5 +282,93 @@ func TestWriterWithoutOutput(t *testing.T) {
 				t.Errorf("WriteBatches() error = %v, want %v", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestWrite(t *testing.T) {
+	t.Parallel()
+
+	final := make([]byte, ShardBodyLength)
+	wantChecksum := bytes.Repeat([]byte{0x42}, ChecksumLength)
+	copy(final[:ChecksumLength], wantChecksum)
+	copy(final[ChecksumLength:], bytes.Repeat([]byte{0x99}, HashLength))
+	binary.BigEndian.PutUint16(final[ChecksumLength+HashLength:], 1)
+	failure := errors.New("output failed")
+	tests := []struct {
+		name       string
+		input      []byte
+		limit      int
+		failOnCall int
+
+		wantChecksum []byte
+		wantErr      error
+	}{
+		{name: "empty", limit: -1},
+		{name: "nonfinal shard", input: make([]byte, ShardBodyLength), limit: -1},
+		{name: "final shard", input: final, limit: -1, wantChecksum: wantChecksum},
+		{name: "final followed by nonfinal", input: append(bytes.Clone(final), make([]byte, ShardBodyLength)...), limit: -1, wantChecksum: wantChecksum},
+		{name: "short marker write", input: final, limit: 2, wantErr: io.ErrShortWrite},
+		{name: "body error", input: final, limit: -1, failOnCall: 2, wantErr: failure},
+		{name: "suffix error", input: final, limit: -1, failOnCall: 3, wantErr: failure},
+		{name: "error after final shard", input: append(bytes.Clone(final), final...), limit: -1, failOnCall: 4, wantChecksum: wantChecksum, wantErr: failure},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			output := &limitedTestWriter{limit: tt.limit, failOnCall: tt.failOnCall}
+			if tt.failOnCall != 0 {
+				output.err = failure
+			}
+			checksum, err := write(output, tt.input)
+			if !errors.Is(err, tt.wantErr) {
+				t.Errorf("write() error = %v, want %v", err, tt.wantErr)
+			}
+			if err == nil {
+				var want bytes.Buffer
+				for start := 0; start < len(tt.input); start += ShardBodyLength {
+					want.WriteString(ShardTelomeres)
+					want.Write(tt.input[start:min(start+ShardBodyLength, len(tt.input))])
+					want.WriteString(ShardTelomeres)
+				}
+				if !bytes.Equal(output.Bytes(), want.Bytes()) {
+					t.Error("output does not contain the entire input framed by telomeres")
+				}
+			}
+			if !bytes.Equal(checksum, tt.wantChecksum) {
+				t.Errorf("checksum = %x, want %x", checksum, tt.wantChecksum)
+			}
+		})
+	}
+}
+
+func TestMultiWriterChecksumAcrossOutputs(t *testing.T) {
+	t.Parallel()
+
+	var first, second testWriteSeeker
+	w := NewMultiWriter(&first, &second).(*multiWriter)
+	final := make([]byte, ShardBodyLength)
+	binary.BigEndian.PutUint32(final, 0x12345678)
+	binary.BigEndian.PutUint16(final[ChecksumLength+HashLength:], 1)
+	if err := w.WriteBatches([][]byte{final}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.WriteBatches([][]byte{make([]byte, ShardBodyLength)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(t.Context()); err != nil {
+		t.Fatalf("Close() = %v after final checksum was written to another output", err)
+	}
+	for i, output := range []*testWriteSeeker{&first, &second} {
+		start := ShardLength - ShardTelomeresLength - 2*ChecksumLength
+		if got := binary.BigEndian.Uint32(output.Bytes()[start:]); got != 0x12345678 {
+			t.Errorf("output %d final checksum = %08x, want 12345678", i, got)
+		}
+		got := binary.BigEndian.Uint32(output.Bytes()[start+ChecksumLength:])
+		if want := crc32.Checksum(final[:ChecksumLength], castagnoliTable); got != want {
+			t.Errorf("output %d shard checksum = %08x, want %08x", i, got, want)
+		}
+	}
+	if first.Len() != ShardLength || second.Len() != ShardLength {
+		t.Errorf("output lengths = (%d, %d), want (%d, %d)", first.Len(), second.Len(), ShardLength, ShardLength)
 	}
 }
