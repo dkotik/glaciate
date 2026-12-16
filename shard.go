@@ -3,6 +3,7 @@ package glaciate
 import (
 	"context"
 	"encoding/binary"
+	"hash/crc32"
 	"io"
 	"iter"
 )
@@ -35,6 +36,26 @@ type Shard struct {
 	Checksum     uint32
 }
 
+// Validate checks the CRC32C of the data, serial fields, and file checksum.
+func (s Shard) Validate() error {
+	var tag [ShardSerialInBatchEncodedLength + ShardBatchSerialEncodedLength + ChecksumLength]byte
+	tag[0] = s.ShardSerial
+	for i := range ShardBatchSerialEncodedLength {
+		tag[ShardBatchSerialEncodedLength-i] = byte(s.BatchSerial >> (8 * i))
+	}
+	binary.BigEndian.PutUint32(tag[ShardSerialInBatchEncodedLength+ShardBatchSerialEncodedLength:], s.FileChecksum)
+	actual := crc32.Update(crc32.Checksum(s.Data, castagnoliTable), castagnoliTable, tag[:])
+	if actual != s.Checksum {
+		return &ShardChecksumError{
+			BatchSerial: s.BatchSerial,
+			ShardSerial: s.ShardSerial,
+			Actual:      actual,
+			Expected:    s.Checksum,
+		}
+	}
+	return nil
+}
+
 // EncodeShardSerial encodes serial as exactly one byte. Endianness makes no difference for a single byte—big-endian and little-endian representations are identical. []byte{i} produces exactly that byte on every architecture.
 func EncodeShardSerial(i uint8) []byte {
 	return []byte{i}
@@ -47,7 +68,6 @@ func EachShard(
 	r io.Reader,
 ) iter.Seq2[Shard, error] {
 	return func(yield func(Shard, error) bool) {
-		checksum := NewCastagnoliHash()
 		for {
 			if err := ctx.Err(); err != nil {
 				yield(Shard{}, err)
@@ -79,15 +99,8 @@ func EachShard(
 			for _, b := range body[serialStart:fileChecksumStart] {
 				shard.BatchSerial = shard.BatchSerial<<8 | uint64(b)
 			}
-			checksum.Reset()
-			_, _ = checksum.Write(body[:shardChecksumStart])
-			if actual := checksum.Sum32(); actual != shard.Checksum {
-				yield(shard, &ShardChecksumError{
-					BatchSerial: shard.BatchSerial,
-					ShardSerial: shard.ShardSerial,
-					Actual:      actual,
-					Expected:    shard.Checksum,
-				})
+			if err := shard.Validate(); err != nil {
+				yield(shard, err)
 				return
 			}
 			if !yield(shard, nil) {
@@ -96,3 +109,11 @@ func EachShard(
 		}
 	}
 }
+
+// IsShard reports whether r begins with a valid shard, consuming only that shard.
+// func IsShard(ctx context.Context, r io.Reader) bool {
+// 	for _, err := range EachShard(ctx, r) {
+// 		return err == nil
+// 	}
+// 	return false
+// }

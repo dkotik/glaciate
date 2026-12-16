@@ -26,6 +26,50 @@ func encodedTestShard(serial uint8, batch uint64) []byte {
 	return encoded
 }
 
+func TestShardValidate(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		mutate func(*Shard)
+	}{
+		{name: "valid"},
+		{name: "data", mutate: func(s *Shard) { s.Data[0] ^= 1 }},
+		{name: "shard serial", mutate: func(s *Shard) { s.ShardSerial ^= 1 }},
+		{name: "batch serial", mutate: func(s *Shard) { s.BatchSerial ^= 1 << 32 }},
+		{name: "file checksum", mutate: func(s *Shard) { s.FileChecksum ^= 1 }},
+		{name: "stored checksum", mutate: func(s *Shard) { s.Checksum ^= 1 }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			encoded := encodedTestShard(255, (1<<40)-1)
+			body := encoded[ShardTelomeresLength : ShardLength-ShardTelomeresLength]
+			shard := Shard{
+				Data: body[:ShardDataLength], ShardSerial: 255, BatchSerial: (1 << 40) - 1,
+				FileChecksum: 0x12345678,
+				Checksum:     binary.BigEndian.Uint32(body[len(body)-ChecksumLength:]),
+			}
+			if tt.mutate != nil {
+				tt.mutate(&shard)
+			}
+			err := shard.Validate()
+			if tt.mutate == nil {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			var checksumErr *ShardChecksumError
+			if !errors.As(err, &checksumErr) {
+				t.Fatalf("Validate() = %v, want ShardChecksumError", err)
+			}
+			if checksumErr.BatchSerial != shard.BatchSerial || checksumErr.ShardSerial != shard.ShardSerial || checksumErr.Expected != shard.Checksum || checksumErr.Actual == checksumErr.Expected {
+				t.Errorf("checksum error fields = %+v", checksumErr)
+			}
+		})
+	}
+}
+
 func TestEachShard(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
