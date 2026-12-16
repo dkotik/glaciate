@@ -24,11 +24,11 @@ func TestMultiWriterOutputSelection(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			var outputs [2]bytes.Buffer
+			var outputs [2]testWriteSeeker
 			w := NewMultiWriter(&outputs[0], &outputs[1]).(*multiWriter)
 			w.cursor = tt.cursor
 			shard := make([]byte, ShardBodyLength)
-			copy(shard[ChecksumLength:], bytes.Repeat([]byte{0x42}, HashLength))
+			copy(shard[:ChecksumLength], bytes.Repeat([]byte{0x42}, ChecksumLength))
 			binary.BigEndian.PutUint16(shard[ChecksumLength+HashLength:], 1)
 			if err := w.WriteBatches([][]byte{shard}); !errors.Is(err, tt.wantErr) {
 				t.Fatalf("WriteBatches() = %v, want %v", err, tt.wantErr)
@@ -41,23 +41,26 @@ func TestMultiWriterOutputSelection(t *testing.T) {
 				}
 				return
 			}
-			if got := w.lastBatchHash; !bytes.Equal(got, shard[ChecksumLength:ChecksumLength+HashLength]) {
-				t.Errorf("lastBatchHash = %x, want %x", got, shard[ChecksumLength:ChecksumLength+HashLength])
+			if got := w.lastBatchChecksum; !bytes.Equal(got, shard[:ChecksumLength]) {
+				t.Errorf("lastBatchChecksum = %x, want %x", got, shard[:ChecksumLength])
 			}
-			if err := w.WriteBatches([][]byte{[]byte("more data")}); err != nil {
+			more := make([]byte, ShardBodyLength)
+			if err := w.WriteBatches([][]byte{more}); err != nil {
 				t.Fatal(err)
-			}
-			if err := w.Close(); err != nil {
-				t.Fatalf("multi-writer did not retain its final hash: %v", err)
 			}
 
 			want := append([]byte(ShardTelomeres), shard...)
-			want = append(want, []byte(ShardTelomeres+ShardTelomeres+"more data"+ShardTelomeres)...)
+			want = append(want, []byte(ShardTelomeres+ShardTelomeres)...)
+			want = append(want, more...)
+			want = append(want, []byte(ShardTelomeres)...)
 			if !bytes.Equal(outputs[tt.cursor].Bytes(), want) {
 				t.Error("selected output contains incorrect framing or payload")
 			}
 			if outputs[1-tt.cursor].Len() != 0 {
 				t.Error("wrote to an output not selected by cursor")
+			}
+			if err := w.Close(t.Context()); err != nil {
+				t.Fatalf("multi-writer did not retain its final checksum: %v", err)
 			}
 		})
 	}

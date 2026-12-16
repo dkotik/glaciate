@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"hash/crc32"
 	"io"
 	"testing"
 )
@@ -12,8 +13,9 @@ func TestWrite(t *testing.T) {
 	t.Parallel()
 
 	final := make([]byte, ShardBodyLength)
-	wantHash := bytes.Repeat([]byte{0x42}, HashLength)
-	copy(final[ChecksumLength:], wantHash)
+	wantChecksum := bytes.Repeat([]byte{0x42}, ChecksumLength)
+	copy(final[:ChecksumLength], wantChecksum)
+	copy(final[ChecksumLength:], bytes.Repeat([]byte{0x99}, HashLength))
 	binary.BigEndian.PutUint16(final[ChecksumLength+HashLength:], 1)
 	failure := errors.New("output failed")
 	tests := []struct {
@@ -22,17 +24,17 @@ func TestWrite(t *testing.T) {
 		limit      int
 		failOnCall int
 
-		wantHash []byte
-		wantErr  error
+		wantChecksum []byte
+		wantErr      error
 	}{
 		{name: "empty", limit: -1},
 		{name: "nonfinal shard", input: make([]byte, ShardBodyLength), limit: -1},
-		{name: "final shard", input: final, limit: -1, wantHash: wantHash},
-		{name: "final followed by nonfinal", input: append(bytes.Clone(final), make([]byte, ShardBodyLength)...), limit: -1, wantHash: wantHash},
+		{name: "final shard", input: final, limit: -1, wantChecksum: wantChecksum},
+		{name: "final followed by nonfinal", input: append(bytes.Clone(final), make([]byte, ShardBodyLength)...), limit: -1, wantChecksum: wantChecksum},
 		{name: "short marker write", input: final, limit: 2, wantErr: io.ErrShortWrite},
 		{name: "body error", input: final, limit: -1, failOnCall: 2, wantErr: failure},
 		{name: "suffix error", input: final, limit: -1, failOnCall: 3, wantErr: failure},
-		{name: "error after final shard", input: append(bytes.Clone(final), final...), limit: -1, failOnCall: 4, wantHash: wantHash, wantErr: failure},
+		{name: "error after final shard", input: append(bytes.Clone(final), final...), limit: -1, failOnCall: 4, wantChecksum: wantChecksum, wantErr: failure},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -41,7 +43,7 @@ func TestWrite(t *testing.T) {
 			if tt.failOnCall != 0 {
 				output.err = failure
 			}
-			hash, err := write(output, tt.input)
+			checksum, err := write(output, tt.input)
 			if !errors.Is(err, tt.wantErr) {
 				t.Errorf("write() error = %v, want %v", err, tt.wantErr)
 			}
@@ -56,19 +58,20 @@ func TestWrite(t *testing.T) {
 					t.Error("output does not contain the entire input framed by telomeres")
 				}
 			}
-			if !bytes.Equal(hash, tt.wantHash) {
-				t.Errorf("hash = %x, want %x", hash, tt.wantHash)
+			if !bytes.Equal(checksum, tt.wantChecksum) {
+				t.Errorf("checksum = %x, want %x", checksum, tt.wantChecksum)
 			}
 		})
 	}
 }
 
-func TestMultiWriterHashAcrossOutputs(t *testing.T) {
+func TestMultiWriterChecksumAcrossOutputs(t *testing.T) {
 	t.Parallel()
 
-	var first, second bytes.Buffer
+	var first, second testWriteSeeker
 	w := NewMultiWriter(&first, &second).(*multiWriter)
 	final := make([]byte, ShardBodyLength)
+	binary.BigEndian.PutUint32(final, 0x12345678)
 	binary.BigEndian.PutUint16(final[ChecksumLength+HashLength:], 1)
 	if err := w.WriteBatches([][]byte{final}); err != nil {
 		t.Fatal(err)
@@ -77,8 +80,18 @@ func TestMultiWriterHashAcrossOutputs(t *testing.T) {
 	if err := w.WriteBatches([][]byte{make([]byte, ShardBodyLength)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Close(); err != nil {
-		t.Fatalf("Close() = %v after final hash was written to another output", err)
+	if err := w.Close(t.Context()); err != nil {
+		t.Fatalf("Close() = %v after final checksum was written to another output", err)
+	}
+	for i, output := range []*testWriteSeeker{&first, &second} {
+		start := ShardLength - ShardTelomeresLength - 2*ChecksumLength
+		if got := binary.BigEndian.Uint32(output.Bytes()[start:]); got != 0x12345678 {
+			t.Errorf("output %d final checksum = %08x, want 12345678", i, got)
+		}
+		got := binary.BigEndian.Uint32(output.Bytes()[start+ChecksumLength:])
+		if want := crc32.Checksum(final[:ChecksumLength], castagnoliTable); got != want {
+			t.Errorf("output %d shard checksum = %08x, want %08x", i, got, want)
+		}
 	}
 	if first.Len() != ShardLength || second.Len() != ShardLength {
 		t.Errorf("output lengths = (%d, %d), want (%d, %d)", first.Len(), second.Len(), ShardLength, ShardLength)

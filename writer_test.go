@@ -8,7 +8,7 @@ import (
 )
 
 type limitedTestWriter struct {
-	bytes.Buffer
+	testWriteSeeker
 	limit      int
 	err        error
 	calls      int
@@ -20,7 +20,7 @@ func (w *limitedTestWriter) Write(p []byte) (int, error) {
 	if w.limit >= 0 && len(p) > w.limit {
 		p = p[:w.limit]
 	}
-	n, _ := w.Buffer.Write(p)
+	n, _ := w.testWriteSeeker.Write(p)
 	if w.failOnCall == 0 || w.calls == w.failOnCall {
 		return n, w.err
 	}
@@ -90,8 +90,8 @@ func TestMultiWriterWriteBatches(t *testing.T) {
 			for i, batch := range tt.batches {
 				batches[i] = []byte(batch)
 			}
-			var output bytes.Buffer
-			if err := NewMultiWriter(&output, io.Discard).WriteBatches(batches); err != nil {
+			var output testWriteSeeker
+			if err := NewMultiWriter(&output, &testWriteSeeker{}).WriteBatches(batches); err != nil {
 				t.Fatalf("WriteBatches() error = %v", err)
 			}
 			if got := output.String(); got != tt.want {
@@ -131,7 +131,7 @@ func TestMultiWriterTelomeres(t *testing.T) {
 				want.WriteString(ShardTelomeres)
 			}
 			output := &limitedTestWriter{limit: tt.limit}
-			if err := NewMultiWriter(output, io.Discard).WriteBatches([][]byte{input}); err != nil {
+			if err := NewMultiWriter(output, &testWriteSeeker{}).WriteBatches([][]byte{input}); err != nil {
 				t.Fatalf("WriteBatches() error = %v", err)
 			}
 			if !bytes.Equal(output.Bytes(), want.Bytes()) {
@@ -161,7 +161,7 @@ func TestMultiWriterTelomereErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			output := &limitedTestWriter{limit: tt.limit, err: failure, failOnCall: tt.failOnCall}
-			err := NewMultiWriter(output, io.Discard).WriteBatches([][]byte{[]byte("abcdefg"), []byte("must not be written")})
+			err := NewMultiWriter(output, &testWriteSeeker{}).WriteBatches([][]byte{[]byte("abcdefg"), []byte("must not be written")})
 			if !errors.Is(err, failure) {
 				t.Errorf("WriteBatches() error = %v, want %v", err, failure)
 			}
