@@ -92,7 +92,7 @@ func main() {
 				},
 			},
 		},
-		Action: inflate,
+		Action: cmdInflate,
 	}
 
 	ctx, cancel := signal.NotifyContext(
