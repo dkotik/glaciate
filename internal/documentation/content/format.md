@@ -14,7 +14,7 @@ Castagnoli hash is known for superior error detection and use in BitTorrent and 
 
 - 4 B Castognoli's circular redundancy cumulative checksum, including following data shard bytes and shard redudancy bytes
 - 32 B cumulative BLAKE3 file hash, covering the original file bytes through the end of this batch's data
-- 2 B batch padding to fit 28,480 (`$DQS` * 4074 - 38 B tag)
+- 2 B batch padding to fit 28,480 (`$DQS` * 4074 - 38 B tag) plus `1` to mark the final batch even when it has zero padding
 - 28,480 B of data (4074 * `$DQS` - 38 B tag)
 - 4074 B of redundancy data per expansion level. With a single redundancy shard, eight encoded shards form a 32 KiB interleaving shard group.
 

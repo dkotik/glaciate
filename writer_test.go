@@ -72,6 +72,38 @@ func TestWriterWrite(t *testing.T) {
 	}
 }
 
+func TestMultiWriterWriteBatches(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		batches []string
+		want    string
+	}{
+		{name: "nil batches"},
+		{name: "empty batch", batches: []string{""}},
+		{name: "one batch", batches: []string{"abc"}, want: "::::abc::::"},
+		{name: "multiple batches", batches: []string{"abc", "def"}, want: "::::abc::::::::def::::"},
+		{name: "skip empty batches", batches: []string{"", "abc", "", "def", ""}, want: "::::abc::::::::def::::"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			batches := make([][]byte, len(tt.batches))
+			for i, batch := range tt.batches {
+				batches[i] = []byte(batch)
+			}
+			var output bytes.Buffer
+			if err := NewMultiWriter(&output).WriteBatches(batches); err != nil {
+				t.Fatalf("WriteBatches() error = %v", err)
+			}
+			if got := output.String(); got != tt.want {
+				t.Errorf("output = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestMultiWriterTelomeres(t *testing.T) {
 	t.Parallel()
 
@@ -102,9 +134,8 @@ func TestMultiWriterTelomeres(t *testing.T) {
 				want.WriteString(ShardTelomeres)
 			}
 			output := &limitedTestWriter{limit: tt.limit}
-			n, err := NewMultiWriter(output).Write(input)
-			if n != len(input) || err != nil {
-				t.Fatalf("Write() = (%d, %v), want (%d, nil)", n, err, len(input))
+			if err := NewMultiWriter(output).WriteBatches([][]byte{input}); err != nil {
+				t.Fatalf("WriteBatches() error = %v", err)
 			}
 			if !bytes.Equal(output.Bytes(), want.Bytes()) {
 				t.Error("output does not contain each shard body framed by telomeres")
@@ -121,22 +152,24 @@ func TestMultiWriterTelomereErrors(t *testing.T) {
 		name       string
 		limit      int
 		failOnCall int
-		wantN      int
 		wantOutput string
 	}{
 		{name: "partial prefix", limit: 2, failOnCall: 1, wantOutput: "::"},
 		{name: "complete prefix", limit: -1, failOnCall: 1, wantOutput: "::::"},
-		{name: "partial body", limit: 2, failOnCall: 3, wantN: 2, wantOutput: "::::ab"},
-		{name: "partial suffix", limit: 2, failOnCall: 7, wantN: 7, wantOutput: "::::abcdefg::"},
-		{name: "complete suffix", limit: -1, failOnCall: 3, wantN: 7, wantOutput: "::::abcdefg::::"},
+		{name: "partial body", limit: 2, failOnCall: 3, wantOutput: "::::ab"},
+		{name: "partial suffix", limit: 2, failOnCall: 7, wantOutput: "::::abcdefg::"},
+		{name: "complete suffix", limit: -1, failOnCall: 3, wantOutput: "::::abcdefg::::"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			output := &limitedTestWriter{limit: tt.limit, err: failure, failOnCall: tt.failOnCall}
-			n, err := NewMultiWriter(output).Write([]byte("abcdefg"))
-			if n != tt.wantN || !errors.Is(err, failure) {
-				t.Errorf("Write() = (%d, %v), want (%d, %v)", n, err, tt.wantN, failure)
+			err := NewMultiWriter(output).WriteBatches([][]byte{[]byte("abcdefg"), []byte("must not be written")})
+			if !errors.Is(err, failure) {
+				t.Errorf("WriteBatches() error = %v, want %v", err, failure)
+			}
+			if output.calls != tt.failOnCall {
+				t.Errorf("write calls = %d, want %d", output.calls, tt.failOnCall)
 			}
 			if got := output.String(); got != tt.wantOutput {
 				t.Errorf("output = %q, want %q", got, tt.wantOutput)
@@ -159,9 +192,9 @@ func TestWriterWithoutOutput(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			n, err := NewMultiWriter().Write(tt.input)
-			if n != 0 || !errors.Is(err, tt.wantErr) {
-				t.Errorf("Write() = (%d, %v), want (0, %v)", n, err, tt.wantErr)
+			err := NewMultiWriter().WriteBatches([][]byte{tt.input})
+			if !errors.Is(err, tt.wantErr) {
+				t.Errorf("WriteBatches() error = %v, want %v", err, tt.wantErr)
 			}
 		})
 	}

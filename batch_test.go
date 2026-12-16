@@ -39,6 +39,8 @@ func TestEachPrefixedChunk(t *testing.T) {
 		{name: "multiple batches with padding", data: multiple},
 		{name: "one full batch", data: multiple[:dataLength]},
 		{name: "two full batches", data: multiple[:2*dataLength]},
+		{name: "one byte of padding", data: multiple[:dataLength-1]},
+		{name: "one byte after full batch", data: multiple[:dataLength+1]},
 		{name: "short reader writes", data: multiple, fragmented: true},
 		{name: "single byte", data: original[:1]},
 		{name: "empty input"},
@@ -71,10 +73,18 @@ func TestEachPrefixedChunk(t *testing.T) {
 					t.Fatalf("batch %d length = %d, want %d", batches, len(batch), batchLength)
 				}
 
-				padding := int(binary.BigEndian.Uint16(batch[ChecksumLength+HashLength : BatchPrefixLength]))
+				paddingPlusOne := int(binary.BigEndian.Uint16(batch[ChecksumLength+HashLength : BatchPrefixLength]))
 				wantData := min(dataLength, len(tt.data)-len(recovered))
-				if wantPadding := dataLength - wantData; padding != wantPadding {
-					t.Fatalf("batch %d padding = %d, want %d", batches, padding, wantPadding)
+				wantEncodedPadding := 0
+				if batches == wantBatches {
+					wantEncodedPadding = dataLength - wantData + 1
+				}
+				if paddingPlusOne != wantEncodedPadding {
+					t.Fatalf("batch %d encoded padding = %d, want %d (final batch: %t)", batches, paddingPlusOne, wantEncodedPadding, batches == wantBatches)
+				}
+				padding := 0
+				if paddingPlusOne > 0 {
+					padding = paddingPlusOne - 1
 				}
 				end := len(batch) - padding
 				if !bytes.Equal(batch[end:], make([]byte, padding)) {

@@ -17,11 +17,11 @@ const (
 	// BatchQuorum is the number of data shards in a batch.
 	BatchQuorum = 7
 
-	// BatchPaddingEncodedLength is the size of the batch padding field in bytes.
-	BatchPaddingEncodedLength = 2
+	// BatchPaddingPlusOneEncodedLength is the size of the batch padding field in bytes.
+	BatchPaddingPlusOneEncodedLength = 2
 
 	// BatchPrefixLength is the size of the batch metadata prefix in bytes. The prefix is written before the batch data in the first shard.
-	BatchPrefixLength = ChecksumLength + HashLength + BatchPaddingEncodedLength
+	BatchPrefixLength = ChecksumLength + HashLength + BatchPaddingPlusOneEncodedLength
 )
 
 type PrefixedChunk struct {
@@ -68,9 +68,13 @@ func EachPrefixedChunk(
 			case nil:
 				// full batch: n == len(buffer) without padding
 			case io.ErrUnexpectedEOF:
-				padding := ShardDataLength*BatchQuorum - BatchPrefixLength - n // padding length
-				binary.BigEndian.PutUint16(buffer[ChecksumLength+HashLength:], uint16(padding))
+				padding := ShardDataLength*BatchQuorum - BatchPrefixLength - n + 1
+				binary.BigEndian.PutUint16(
+					buffer[ChecksumLength+HashLength:],
+					uint16(padding),
+				)
 			case io.EOF: // no data remains
+				binary.BigEndian.PutUint16(buffer[ChecksumLength+HashLength:], 1)
 				return
 			default: // read failed
 				yield(PrefixedChunk{
