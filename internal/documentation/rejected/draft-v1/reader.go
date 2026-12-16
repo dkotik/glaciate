@@ -9,7 +9,7 @@ import (
 	"hash/crc32"
 	"io"
 
-	"github.com/dkotik/glaciate/telomeres"
+	"github.com/dkotik/glaciate/internal/documentation/rejected/escapedtlms"
 )
 
 var (
@@ -26,7 +26,7 @@ func (e *CheckSumError) Error() string {
 }
 
 type Reader struct {
-	*telomeres.Decoder
+	*escapedtlms.Decoder
 	Source   string
 	buffer   []byte
 	shardCRC hash.Hash32
@@ -35,7 +35,7 @@ type Reader struct {
 func NewReader(source string, r io.ReadSeeker) *Reader {
 	return &Reader{
 		Source:   source,
-		Decoder:  telomeres.NewDecoder(r),
+		Decoder:  escapedtlms.NewDecoder(r),
 		buffer:   make([]byte, 32*1024),
 		shardCRC: crc32.New(castagnoliTable),
 	}
@@ -78,7 +78,7 @@ func (r *Reader) NextShard(ctx context.Context, w io.Writer) (s *Shard, err erro
 	s.Tag = NewTagFromBytes(r.buffer[TagBytesForCRC : TagBytesForCRC+TagSize])
 	switch err {
 	case nil:
-	case io.EOF, io.ErrUnexpectedEOF, telomeres.ErrBoundary:
+	case io.EOF, io.ErrUnexpectedEOF, escapedtlms.ErrBoundary:
 		if _, err = w.Write(r.buffer[TagBytesForCRC+TagSize : n]); err != nil {
 			return s, err
 		}
@@ -112,7 +112,7 @@ func (r *Reader) NextShard(ctx context.Context, w io.Writer) (s *Shard, err erro
 	}
 
 	switch err {
-	case telomeres.ErrBoundary:
+	case escapedtlms.ErrBoundary:
 		return s, nil
 	default:
 		return s, err

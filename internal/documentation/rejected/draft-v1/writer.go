@@ -6,12 +6,12 @@ import (
 	"io"
 	"os"
 
-	"github.com/dkotik/glaciate/telomeres"
+	"github.com/dkotik/glaciate/internal/documentation/rejected/escapedtlms"
 )
 
 // ShardWriter streams data shards with appended check sum and tag.
 type ShardWriter struct {
-	Encoder *telomeres.Encoder
+	Encoder *escapedtlms.Encoder
 	Tagger  Tagger
 	Hash    hash.Hash32
 }
@@ -26,7 +26,7 @@ func NewShardWriter(
 	if err != nil {
 		return nil, nil, err
 	}
-	tlm, err := telomeres.NewEncoder(f, telomereCount)
+	tlm, err := escapedtlms.NewEncoder(f, telomereCount)
 	if err != nil {
 		return nil, nil, err
 	}

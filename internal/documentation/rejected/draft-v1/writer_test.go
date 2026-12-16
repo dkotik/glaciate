@@ -6,7 +6,7 @@ import (
 	"hash/crc32"
 	"testing"
 
-	"github.com/dkotik/glaciate/telomeres"
+	"github.com/dkotik/glaciate/internal/documentation/rejected/escapedtlms"
 )
 
 func TestCRC32(t *testing.T) {
@@ -48,7 +48,7 @@ func TestWriteShardsWithTagAndChecksum(t *testing.T) {
 	}
 
 	b := &bytes.Buffer{}
-	tlm, err := telomeres.NewEncoder(b, 4)
+	tlm, err := escapedtlms.NewEncoder(b, 4)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-package telomeres
+package escapedtlms
 
 import (
 	"bytes"
@@ -96,6 +96,6 @@ func TestCursorPositionReporting(t *testing.T) {
 
 	// var n int64
 	// for _, tc := range encodingTestCases {
-	// 	d := telomeres.NewDecoder(strings.NewReader(tc.out))
+	// 	d := escapedtlms.NewDecoder(strings.NewReader(tc.out))
 	// }
 }

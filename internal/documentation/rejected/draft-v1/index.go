@@ -12,7 +12,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/dkotik/glaciate/telomeres"
+	"github.com/dkotik/glaciate/internal/documentation/rejected/escapedtlms"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -53,7 +53,7 @@ func (s *Shard) Load(ctx context.Context) (_ []byte, err error) {
 	if _, err = f.Seek(s.FirstByte, io.SeekStart); err != nil {
 		return nil, err
 	}
-	r := telomeres.NewDecoder(f)
+	r := escapedtlms.NewDecoder(f)
 	// if err = r.SeekChunk(ctx); err != nil {
 	// 	return nil, err
 	// }
@@ -264,7 +264,7 @@ func (i *Index) AddFile(
 	defer func() {
 		err = errors.Join(err, f.Close())
 	}()
-	// r := telomeres.NewDecoder(f, 4, 100, 1024) // TODO: tweak
+	// r := escapedtlms.NewDecoder(f, 4, 100, 1024) // TODO: tweak
 	// b := &bytes.Buffer{}
 	// for {
 	//

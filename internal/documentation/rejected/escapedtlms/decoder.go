@@ -1,4 +1,4 @@
-package telomeres
+package escapedtlms
 
 import (
 	"context"
