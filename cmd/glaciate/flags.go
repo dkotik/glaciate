@@ -28,6 +28,11 @@ var (
 		Value:   35,
 		Usage:   "redundant shards as a whole-number `percentage` of quorum shards, rounded up (requires %)",
 	}
+
+	flagVerbose = &cli.BoolFlag{
+		Name:  "verbose",
+		Usage: "print batch validation results and the verified final BLAKE3 and CRC32C",
+	}
 )
 
 type splitValue struct {

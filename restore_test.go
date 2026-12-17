@@ -78,23 +78,33 @@ func TestRestore(t *testing.T) {
 		batches    int
 		redundancy uint8
 		interweave bool
+		repairTag  bool
 	}{
 		{name: "empty source", batches: 1, redundancy: 1},
 		{name: "short final batch without parity", length: 37, batches: 1},
 		{name: "final batch ends on a shard boundary", length: ShardDataLength - BatchPrefixLength, batches: 1, redundancy: 1},
 		{name: "full final batch", length: restoreTestBatchCapacity, batches: 1, redundancy: 1},
 		{name: "interleaved batches with a padded final batch", length: 2*restoreTestBatchCapacity + ShardDataLength + 9, batches: 3, redundancy: 2, interweave: true},
+		{name: "repair batch tags, including the final tag", length: restoreTestBatchCapacity + 23, batches: 2, redundancy: 1, interweave: true, repairTag: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			original := restoreTestOriginal(tt.length)
 			shards := restoreTestShards(t, original, tt.redundancy, tt.interweave)
+			if tt.repairTag {
+				for _, shard := range shards {
+					if shard.ShardSerial == 0 {
+						shard.Data[ChecksumLength] ^= 1
+					}
+				}
+			}
 			width := BatchQuorum + int(tt.redundancy)
 			var output bytes.Buffer
+			restorer := NewRestorer(&output)
 			for batch := range tt.batches {
 				var err error
-				shards, err = Restore(&output, shards)
+				shards, err = restorer.Restore(shards)
 				if err != nil {
 					t.Fatalf("Restore() batch %d: %v", batch, err)
 				}
@@ -111,6 +121,14 @@ func TestRestore(t *testing.T) {
 						t.Fatalf("remainder[%d] = (%d, %d), want (%d, %d)", i, shard.BatchSerial, shard.ShardSerial, wantBatch, wantShard)
 					}
 				}
+			}
+			for range 2 {
+				if err := restorer.Close(); err != nil {
+					t.Fatalf("Close(): %v", err)
+				}
+			}
+			if _, err := restorer.Restore(nil); !errors.Is(err, io.ErrClosedPipe) {
+				t.Errorf("Restore() after Close = %v, want io.ErrClosedPipe", err)
 			}
 		})
 	}
@@ -180,6 +198,187 @@ func TestRestoreRepairsBatch(t *testing.T) {
 	}
 }
 
+func TestRestorerVerifiesRecoveredBatches(t *testing.T) {
+	t.Parallel()
+
+	const width = BatchQuorum + 1
+	flipTag := func(batch, offset int) func([]Shard) {
+		return func(shards []Shard) {
+			shard := &shards[batch*width]
+			shard.Data[offset] ^= 1
+			restoreTestSeal(shard)
+		}
+	}
+	tests := []struct {
+		name  string
+		batch int
+		edit  func([]Shard)
+		want  string
+	}{
+		{name: "intermediate CRC32C", batch: 1, edit: flipTag(1, 0), want: "cumulative CRC32C mismatch"},
+		{name: "intermediate BLAKE3", batch: 1, edit: flipTag(1, ChecksumLength), want: "cumulative BLAKE3 mismatch"},
+		{name: "CRC-valid corrupt parity yields incorrect reconstructed data", batch: 1, want: "cumulative BLAKE3 mismatch", edit: func(shards []Shard) {
+			shards[width+1].Checksum ^= 1
+			parity := &shards[width+BatchQuorum]
+			parity.Data[0] ^= 1
+			restoreTestSeal(parity)
+		}},
+		{name: "file CRC differs between batches", batch: 1, want: "supply shards from one original", edit: func(shards []Shard) {
+			for i := width; i < 2*width; i++ {
+				shards[i].FileChecksum ^= 1
+				restoreTestSeal(&shards[i])
+			}
+		}},
+		{name: "final batch tag CRC32C", batch: 2, edit: flipTag(2, 0), want: "final batch 2: cumulative CRC32C mismatch"},
+		{name: "final BLAKE3 takes precedence over CRC32C", batch: 2, want: "final batch 2: cumulative BLAKE3 mismatch", edit: func(shards []Shard) {
+			flipTag(2, 0)(shards)
+			flipTag(2, ChecksumLength)(shards)
+		}},
+		{name: "consistent but wrong final postscript", batch: 2, want: "final batch 2: file CRC32C mismatch", edit: func(shards []Shard) {
+			for i := range shards {
+				shards[i].FileChecksum ^= 1
+				restoreTestSeal(&shards[i])
+			}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			original := restoreTestOriginal(2*restoreTestBatchCapacity + 23)
+			shards := restoreTestShards(t, original, 1, false)
+			tt.edit(shards)
+			var output bytes.Buffer
+			r := NewRestorer(&output)
+			for i := range tt.batch {
+				var err error
+				shards, err = r.Restore(shards)
+				if err != nil {
+					t.Fatalf("Restore() unexpectedly failed on batch %d: %v", i, err)
+				}
+			}
+			remaining, err := r.Restore(shards)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("Restore() = %v, want an error containing %q", err, tt.want)
+			}
+			if len(remaining) != len(shards) || !bytes.Equal(output.Bytes(), original[:tt.batch*restoreTestBatchCapacity]) {
+				t.Errorf("failed batch changed the output or consumed shards: wrote %d bytes, returned %d of %d shards", output.Len(), len(remaining), len(shards))
+			}
+			if got := r.Close(); !errors.Is(got, err) {
+				t.Errorf("Close() = %v, want the original error %v", got, err)
+			}
+		})
+	}
+}
+
+func TestRestorerRequiresFinalBatch(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		length int
+		edit   func([]Shard) []Shard
+	}{
+		{name: "no shards"},
+		{name: "missing final batch", length: restoreTestBatchCapacity + 23, edit: func(shards []Shard) []Shard {
+			return shards[:BatchQuorum]
+		}},
+		{name: "matching whole-file checksums but no final marker", length: restoreTestBatchCapacity, edit: func(shards []Shard) []Shard {
+			clear(shards[0].Data[ChecksumLength+HashLength : BatchPrefixLength])
+			restoreTestSeal(&shards[0])
+			return shards
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var output bytes.Buffer
+			r := NewRestorer(&output)
+			var batches, sourceBytes uint64
+			if tt.edit != nil {
+				original := restoreTestOriginal(tt.length)
+				shards := tt.edit(restoreTestShards(t, original, 0, false))
+				if remaining, err := r.Restore(shards); err != nil || len(remaining) != 0 {
+					t.Fatalf("Restore() = %d remaining shards, %v; want the first batch restored", len(remaining), err)
+				}
+				if !bytes.Equal(output.Bytes(), original[:restoreTestBatchCapacity]) {
+					t.Fatalf("restored %d bytes, want the first batch's %d bytes", output.Len(), restoreTestBatchCapacity)
+				}
+				batches, sourceBytes = 1, uint64(restoreTestBatchCapacity)
+			}
+			err := r.Close()
+			var missing *MissingFinalBatchError
+			if !errors.As(err, &missing) || !errors.Is(err, io.ErrUnexpectedEOF) {
+				t.Fatalf("Close() = %v, want *MissingFinalBatchError wrapping io.ErrUnexpectedEOF", err)
+			}
+			if missing.Batches != batches || missing.SourceBytes != sourceBytes {
+				t.Errorf("Close() reported %d batches and %d bytes, want %d batches and %d bytes", missing.Batches, missing.SourceBytes, batches, sourceBytes)
+			}
+		})
+	}
+}
+
+func TestRestorerTrailingShards(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		samePile   bool
+		validExtra bool
+	}{
+		{name: "damaged serial in the same pile", samePile: true},
+		{name: "damaged serial in a separate call"},
+		{name: "valid extra shard in the same pile", samePile: true, validExtra: true},
+		{name: "valid extra shard in a separate call", validExtra: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			original := restoreTestOriginal(ShardDataLength + 19)
+			final := restoreTestShards(t, original, 1, false)
+			// Move shard zero out of the final batch without updating its CRC.
+			// The restorer must recover its tag and data from parity.
+			damaged := final[0]
+			damaged.BatchSerial = 1
+			trailing := []Shard{damaged}
+			final = final[1:]
+			if tt.validExtra {
+				extra := final[0]
+				extra.BatchSerial = 2
+				restoreTestSeal(&extra)
+				trailing = append(trailing, extra)
+			}
+
+			var output bytes.Buffer
+			r := NewRestorer(&output)
+			input := trailing
+			if tt.samePile {
+				input = append(final, trailing...)
+			} else if remaining, err := r.Restore(final); err != nil || len(remaining) != 0 {
+				t.Fatalf("Restore(final) = %d remaining shards, %v", len(remaining), err)
+			}
+			remaining, err := r.Restore(input)
+			wantOutput, wantRemaining := original, 0
+			if tt.validExtra {
+				if err == nil || !strings.Contains(err.Error(), "unexpected batch 2 after final batch 0") {
+					t.Fatalf("Restore() = %v, want a batch after final error for the checksum-valid shard", err)
+				}
+				wantRemaining = len(input)
+				if tt.samePile {
+					wantOutput = nil
+				}
+			} else if err != nil {
+				t.Fatalf("Restore(): %v", err)
+			}
+			if len(remaining) != wantRemaining || !bytes.Equal(output.Bytes(), wantOutput) {
+				t.Errorf("Restore() wrote %d bytes and returned %d shards, want %d original bytes and %d shards", output.Len(), len(remaining), len(wantOutput), wantRemaining)
+			}
+			if got := r.Close(); !errors.Is(got, err) {
+				t.Errorf("Close() = %v, want %v", got, err)
+			}
+		})
+	}
+}
+
 func TestRestoreKeepsUnrestoredShards(t *testing.T) {
 	t.Parallel()
 
@@ -189,7 +388,15 @@ func TestRestoreKeepsUnrestoredShards(t *testing.T) {
 		wantErr     error
 		wantMessage string
 	}{
-		{name: "no input", edit: func([]Shard) []Shard { return nil }},
+		{name: "no input", edit: func(shards []Shard) []Shard { return nil }},
+		{name: "cannot verify a later batch in isolation", wantMessage: "expected batch serial 0", edit: func(shards []Shard) []Shard {
+			return shards[BatchQuorum+1:]
+		}},
+		{name: "CRC-valid shard zero with a wrong batch CRC32C", wantMessage: "cumulative CRC32C mismatch", edit: func(shards []Shard) []Shard {
+			shards[0].Data[0] ^= 1
+			restoreTestSeal(&shards[0])
+			return shards
+		}},
 		{name: "incomplete first batch with later batch present", edit: func(shards []Shard) []Shard { return shards[2:] }},
 		{name: "duplicates cannot meet quorum", edit: func(shards []Shard) []Shard {
 			return append(shards[2:], shards[2], shards[3])
@@ -278,9 +485,13 @@ func TestRestoreWriteErrors(t *testing.T) {
 			if tt.failOnCall == 0 {
 				output.err = nil
 			}
-			remaining, err := Restore(output, shards)
+			restorer := NewRestorer(output)
+			remaining, err := restorer.Restore(shards)
 			if !errors.Is(err, tt.wantErr) {
 				t.Errorf("Restore() error = %v, want %v", err, tt.wantErr)
+			}
+			if err := restorer.Close(); !errors.Is(err, tt.wantErr) {
+				t.Errorf("Close() error = %v, want %v", err, tt.wantErr)
 			}
 			if !bytes.Equal(output.Bytes(), original[:tt.want]) {
 				t.Errorf("wrote %d bytes, want the first %d original bytes", output.Len(), tt.want)

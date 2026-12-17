@@ -1,16 +1,12 @@
 package glaciate
 
 import (
-	"bytes"
-	"encoding/binary"
 	"errors"
 	"fmt"
-	"hash/crc32"
 	"io"
 	"log/slog"
 
 	"github.com/klauspost/reedsolomon"
-	"lukechampine.com/blake3"
 )
 
 // Validator checks the integrity of one stream of decoded shards without
@@ -28,6 +24,10 @@ type Validator interface {
 	// NextPileOfShards calls Validate and logs the error, if any, to logger.
 	NextPileOfShards(logger slog.Logger, interweavedShards []Shard)
 
+	// FinalBatch reports the final batch once Validate has accepted its
+	// shards. Its checksums are available only after Close succeeds.
+	FinalBatch() (FinalBatchStatus, bool)
+
 	// Close verifies the final batch's BLAKE3, then both final CRC32C values.
 	// It returns the first validation error, or a *MissingFinalBatchError if
 	// the stream otherwise ended without a final batch. Repeated calls return
@@ -41,37 +41,33 @@ func NewValidator() Validator {
 	return &validator{}
 }
 
-type batchDigests struct {
-	crc32c uint32
-	hash   [HashLength]byte
+// FinalBatchStatus describes the accepted final batch. BLAKE3 and CRC32C
+// are the digests of the original stream and are set only if Verified is true.
+type FinalBatchStatus struct {
+	Serial   uint64
+	Verified bool
+	BLAKE3   [HashLength]byte
+	CRC32C   uint32
 }
 
 type validator struct {
-	cumulativeHash *blake3.Hasher
-	cumulativeCRC  uint32
-	fileChecksum   uint32
-	batches        uint64
-	sourceBytes    uint64
-	finalDigests   batchDigests
-	finalSeen      bool
-	closed         bool
-	err            error
+	stream batchStream
 }
 
 func (v *validator) Validate(shards []Shard) error {
-	if v.closed {
+	if v.stream.closed {
 		return io.ErrClosedPipe
 	}
-	if v.err != nil {
-		return v.err
+	if v.stream.err != nil {
+		return v.stream.err
 	}
 
 	sortShards(shards)
 	for len(shards) > 0 {
 		end, _ := firstShardBatch(shards)
 		if err := v.validateBatch(shards[:end]); err != nil {
-			v.err = fmt.Errorf("validate batch %d: %w", shards[0].BatchSerial, err)
-			return v.err
+			v.stream.err = fmt.Errorf("validate batch %d: %w", shards[0].BatchSerial, err)
+			return v.stream.err
 		}
 		shards = shards[end:]
 	}
@@ -88,64 +84,24 @@ func (v *validator) NextPileOfShards(logger slog.Logger, interweavedShards []Sha
 }
 
 func (v *validator) validateBatch(batch []Shard) error {
-	serial := batch[0].BatchSerial
-	if v.finalSeen {
-		return fmt.Errorf("unexpected batch after final batch %d", v.batches-1)
-	}
-	if serial >= 1<<(8*ShardBatchSerialEncodedLength) {
-		return errors.New("batch serial exceeds its encoded capacity")
-	}
-	if serial != v.batches {
-		return fmt.Errorf("expected batch serial %d", v.batches)
+	if err := v.stream.checkNext(batch[0].BatchSerial); err != nil {
+		return err
 	}
 
-	fileChecksum := v.fileChecksum
-	if v.batches == 0 {
+	fileChecksum := v.stream.fileChecksum
+	if v.stream.batches == 0 {
 		fileChecksum = batch[0].FileChecksum
 	}
 	if err := validateBatchShards(batch, fileChecksum); err != nil {
 		return err
 	}
 
-	first := batch[0].Data
-	padding, final, err := decodeBatchPadding(first)
-	if err != nil {
-		return err
-	}
-	want := batchDigests{
-		crc32c: binary.BigEndian.Uint32(first[:ChecksumLength]),
-		hash:   [HashLength]byte(first[ChecksumLength : ChecksumLength+HashLength]),
-	}
-
-	if v.cumulativeHash == nil {
-		v.cumulativeHash = blake3.New(HashLength, nil)
-	}
-	remaining := batchDataCapacity - padding
+	var data batchData
 	for i, shard := range batch[:BatchQuorum] {
-		data := shard.Data
-		if i == 0 {
-			data = data[BatchPrefixLength:]
-		}
-		n := min(remaining, len(data))
-		for _, b := range data[n:] {
-			if b != 0 {
-				return fmt.Errorf("non-zero padding in shard %d", shard.ShardSerial)
-			}
-		}
-		v.cumulativeCRC = crc32.Update(v.cumulativeCRC, castagnoliTable, data[:n])
-		_, _ = v.cumulativeHash.Write(data[:n])
-		remaining -= n
+		data[i] = shard.Data
 	}
-
-	if final {
-		v.finalDigests, v.finalSeen = want, true
-	} else if err := v.verifyDigests(want); err != nil {
-		return err
-	}
-	v.fileChecksum = fileChecksum
-	v.batches++
-	v.sourceBytes += uint64(batchDataCapacity - padding)
-	return nil
+	_, err := v.stream.addBatch(data, fileChecksum)
+	return err
 }
 
 func validateBatchShards(batch []Shard, fileChecksum uint32) error {
@@ -193,38 +149,19 @@ func validateBatchShards(batch []Shard, fileChecksum uint32) error {
 	return nil
 }
 
-func (v *validator) verifyDigests(want batchDigests) error {
-	var digest [HashLength]byte
-	if actual := v.cumulativeHash.Sum(digest[:0]); !bytes.Equal(actual, want.hash[:]) {
-		return fmt.Errorf("cumulative BLAKE3 mismatch: computed %x, expected %x", actual, want.hash)
+func (v *validator) FinalBatch() (FinalBatchStatus, bool) {
+	if !v.stream.finalSeen {
+		return FinalBatchStatus{}, false
 	}
-	if v.cumulativeCRC != want.crc32c {
-		return fmt.Errorf("cumulative CRC32C mismatch: computed %08x, expected %08x", v.cumulativeCRC, want.crc32c)
+	status := FinalBatchStatus{Serial: v.stream.batches - 1}
+	if v.stream.finalVerified {
+		status.Verified = true
+		status.BLAKE3 = v.stream.finalDigests.hash
+		status.CRC32C = v.stream.finalDigests.crc32c
 	}
-	return nil
+	return status, true
 }
 
 func (v *validator) Close() error {
-	if !v.closed {
-		v.closed = true
-		if v.err == nil {
-			v.err = v.verifyFinal()
-		}
-		v.cumulativeHash = nil
-	}
-	return v.err
-}
-
-func (v *validator) verifyFinal() error {
-	if !v.finalSeen {
-		return &MissingFinalBatchError{Batches: v.batches, SourceBytes: v.sourceBytes}
-	}
-	serial := v.batches - 1
-	if err := v.verifyDigests(v.finalDigests); err != nil {
-		return fmt.Errorf("final batch %d: %w", serial, err)
-	}
-	if v.cumulativeCRC != v.fileChecksum {
-		return fmt.Errorf("final batch %d: file CRC32C mismatch: computed %08x, shard postscript %08x", serial, v.cumulativeCRC, v.fileChecksum)
-	}
-	return nil
+	return v.stream.close()
 }

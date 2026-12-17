@@ -106,8 +106,7 @@ func restore(ctx context.Context, w io.Writer, sources []string) (err error) {
 
 	var reader shardFileReader
 	defer func() { err = errors.Join(err, reader.close()) }()
-	checksum := glaciate.NewCastagnoliHash()
-	output := io.MultiWriter(w, checksum)
+	restorer := glaciate.NewRestorer(w)
 	var shards []glaciate.Shard
 	for i := range len(index.batches) {
 		if err := ctx.Err(); err != nil {
@@ -128,7 +127,7 @@ func restore(ctx context.Context, w io.Writer, sources []string) (err error) {
 			}
 			shards = append(shards, shard)
 		}
-		remaining, err := glaciate.Restore(output, shards)
+		remaining, err := restorer.Restore(shards)
 		if err != nil {
 			return err
 		}
@@ -141,8 +140,5 @@ func restore(ctx context.Context, w io.Writer, sources []string) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if actual := checksum.Sum32(); actual != index.checksum {
-		return fmt.Errorf("restored file CRC32C is %08x, want %08x: input may be incomplete", actual, index.checksum)
-	}
-	return nil
+	return restorer.Close()
 }

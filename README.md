@@ -42,7 +42,6 @@ You need glaciate if you are paranoid regarding the necessity of preserving cert
 ## Development Roadmap
 
 - [ ] Add "repair shard" command that will flip bytes until checksum passes
-- [ ] restore should validate the batch by its own CRC and validate the final rolling CRC and rolling blake3
 - [ ] reedsolomon.NewStream so RAM stays bounded by buffer sizes rather than total dataset size.
 - [ ] releases must be compiled with `-tags=nopshufb` without PSHUF register optimizations, which might be pattented by StreamScale v. Cloudera lawsuit decision.
 - [ ] Add a slower shard iterator that reads by telomeres rather than 4kb chunks; it must be used in `extract` and `restore` commands; in `inspect` command it should be used if there is a string of shards failing iteration - is that occurs seek back to the first failing shard minus 8kb, switch the iterator and keep going; same for `Validator`

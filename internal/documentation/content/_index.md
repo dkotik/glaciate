@@ -54,7 +54,13 @@ split part also finds its matching siblings in the same directory:
 glaciate restore --output recovered backup.2of3.gla
 ```
 
-Glaciate reads aligned shards from the supplied files (or individual `.glashard` files produced by `extract`) and uses valid shards to reconstruct the original content. It checks the restored file against the stored file CRC32C. If `--output` is omitted, the destination is derived from the first input's name. Existing files are not overwritten.
+Glaciate reads aligned shards from the supplied files (or individual `.glashard`
+files produced by `extract`) and uses valid shards to reconstruct the original
+content. Before writing each batch, it verifies the cumulative CRC32C and BLAKE3
+of the recovered source bytes. Restoration requires a final batch and verifies
+its BLAKE3 and both stored final CRC32C values. A failed restoration removes
+its partial output. If `--output` is omitted, the destination is derived from
+the first input's name. Existing files are not overwritten.
 
 ## Understand recovery limits
 

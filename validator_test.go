@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"hash/crc32"
 	"io"
 	"log/slog"
 	"slices"
 	"strings"
 	"testing"
+
+	"lukechampine.com/blake3"
 )
 
 func TestValidatorValidStream(t *testing.T) {
@@ -32,11 +35,15 @@ func TestValidatorValidStream(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			shards := restoreTestShards(t, restoreTestOriginal(tt.size), tt.redundancy, tt.interweave)
+			original := restoreTestOriginal(tt.size)
+			shards := restoreTestShards(t, original, tt.redundancy, tt.interweave)
 			if tt.omitLast {
 				shards = shards[:len(shards)-1]
 			}
 			v := NewValidator()
+			if got, found := v.FinalBatch(); found || got != (FinalBatchStatus{}) {
+				t.Fatalf("FinalBatch() before validation = %+v, %t; want no final batch", got, found)
+			}
 			perCall := len(shards)
 			if tt.batchwise {
 				perCall = BatchQuorum + int(tt.redundancy)
@@ -54,9 +61,22 @@ func TestValidatorValidStream(t *testing.T) {
 					clear(shard.Data)
 				}
 			}
+			serial := uint64(max(0, tt.size-1) / restoreTestBatchCapacity)
+			if got, found := v.FinalBatch(); !found || got != (FinalBatchStatus{Serial: serial}) {
+				t.Errorf("FinalBatch() before Close = %+v, %t; want batch %d without verified digests", got, found, serial)
+			}
+			want := FinalBatchStatus{
+				Serial:   serial,
+				Verified: true,
+				BLAKE3:   blake3.Sum256(original),
+				CRC32C:   crc32.Checksum(original, crc32.MakeTable(crc32.Castagnoli)),
+			}
 			for range 2 {
 				if err := v.Close(); err != nil {
 					t.Fatalf("Close(): %v", err)
+				}
+				if got, found := v.FinalBatch(); !found || got != want {
+					t.Errorf("FinalBatch() after Close = %+v, %t; want %+v, true", got, found, want)
 				}
 			}
 			if err := v.Validate(shards); !errors.Is(err, io.ErrClosedPipe) {
@@ -252,6 +272,13 @@ func TestValidatorCumulativeDigests(t *testing.T) {
 			}
 			if got := v.Close(); !errors.Is(got, err) {
 				t.Errorf("Close() = %v, want the original error %v", got, err)
+			}
+			want := FinalBatchStatus{}
+			if tt.closeOnly {
+				want.Serial = 2
+			}
+			if got, found := v.FinalBatch(); got != want || found != tt.closeOnly {
+				t.Errorf("FinalBatch() after failed Close = %+v, %t; want %+v, %t", got, found, want, tt.closeOnly)
 			}
 		})
 	}

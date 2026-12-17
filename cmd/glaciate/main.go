@@ -48,8 +48,9 @@ func main() {
 				Name:  "validate",
 				Usage: "verify the integrity of one encoded original without restoring it",
 				Description: "Pass encoded files or extracted shards from one original. Naming a split part discovers and requires all siblings in the same directory. " +
-					"Checks shard CRC32C, parity, and cumulative CRC32C and BLAKE3. Produces no output on success; --output is ignored.",
+					"Checks shard CRC32C, parity, and cumulative CRC32C and BLAKE3. Silent on success unless --verbose is set; --output is ignored.",
 				ArgsUsage: "[...FILES]",
+				Flags:     []cli.Flag{flagVerbose},
 				Action:    cmdValidate,
 			},
 			{

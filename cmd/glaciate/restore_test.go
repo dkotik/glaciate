@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 	"os"
@@ -168,7 +169,7 @@ func TestCmdRestoreIncomplete(t *testing.T) {
 		{name: "no shards", keep: func(glaciate.Shard) bool { return false }, want: "no checksum-valid shards"},
 		{name: "missing first batch", keep: func(s glaciate.Shard) bool { return s.BatchSerial != 0 }, want: "missing batch 0"},
 		{name: "missing middle batch", keep: func(s glaciate.Shard) bool { return s.BatchSerial != 1 }, want: "missing batch 1"},
-		{name: "missing final batch", keep: func(s glaciate.Shard) bool { return s.BatchSerial != 2 }, want: "restored file CRC32C"},
+		{name: "missing final batch", keep: func(s glaciate.Shard) bool { return s.BatchSerial != 2 }, want: "no final batch after validating 2 batches"},
 		{name: "too few usable shards in later batch", keep: func(s glaciate.Shard) bool {
 			return s.BatchSerial != 1 || s.ShardSerial < glaciate.BatchQuorum-1
 		}, want: "batch 1 has fewer than"},
@@ -197,6 +198,63 @@ func TestCmdRestoreIncomplete(t *testing.T) {
 				offset = end
 			}
 			if err := os.WriteFile(input, kept, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			err = runRestoreCommand(t.Context(), io.Discard, input)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("restore = %v, want an error containing %q", err, tt.want)
+			}
+			if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("partial output was not removed: %v", err)
+			}
+		})
+	}
+}
+
+func TestCmdRestoreRejectsBadDigests(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		batch  uint64
+		offset int
+		want   string
+	}{
+		{name: "intermediate CRC32C", batch: 1, want: "restore batch 1: cumulative CRC32C mismatch"},
+		{name: "final BLAKE3", batch: 2, offset: glaciate.ChecksumLength, want: "final batch 2: cumulative BLAKE3 mismatch"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			output := filepath.Join(t.TempDir(), "original")
+			input := output + ".gla"
+			writeChecksumFixture(t, input, restoreTestData(2*restoreTestCapacity+23))
+			raw, err := os.ReadFile(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pos := 0
+			found := false
+			for shard, err := range glaciate.EachShard(t.Context(), bytes.NewReader(raw)) {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if shard.BatchSerial == tt.batch && shard.ShardSerial == 0 {
+					body := raw[pos+glaciate.ShardTelomeresLength : pos+glaciate.ShardLength-glaciate.ShardTelomeresLength]
+					body[tt.offset] ^= 1
+					stored := len(body) - glaciate.ChecksumLength
+					checksum := glaciate.NewCastagnoliHash()
+					_, _ = checksum.Write(body[:stored])
+					binary.BigEndian.PutUint32(body[stored:], checksum.Sum32())
+					found = true
+					break
+				}
+				pos += glaciate.ShardLength
+			}
+			if !found {
+				t.Fatalf("fixture has no shard zero for batch %d", tt.batch)
+			}
+			if err := os.WriteFile(input, raw, 0o600); err != nil {
 				t.Fatal(err)
 			}
 			err = runRestoreCommand(t.Context(), io.Discard, input)

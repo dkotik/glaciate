@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
 
@@ -20,13 +21,17 @@ func cmdValidate(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return fmt.Errorf("validate inputs: %w", err)
 	}
-	if err := validate(ctx, paths); err != nil {
+	var report io.Writer
+	if c.Bool(flagVerbose.Name) {
+		report = c.Writer
+	}
+	if err := validate(ctx, paths, report); err != nil {
 		return fmt.Errorf("validate %q: %w", sources[0], err)
 	}
 	return nil
 }
 
-func validate(ctx context.Context, paths []string) (err error) {
+func validate(ctx context.Context, paths []string, report io.Writer) (err error) {
 	// Index all records, including corrupt shards, without retaining their
 	// payloads. Interweaving and splitting can change their physical order.
 	batches := make(map[uint64][]shardLocation)
@@ -52,7 +57,7 @@ func validate(ctx context.Context, paths []string) (err error) {
 	v := glaciate.NewValidator()
 	defer func() {
 		if finalErr := v.Close(); err == nil {
-			err = finalErr
+			err = reportFinalValidation(report, v, finalErr)
 		}
 	}()
 
@@ -72,11 +77,52 @@ func validate(ctx context.Context, paths []string) (err error) {
 			shards = append(shards, shard)
 		}
 		if err := v.Validate(shards); err != nil {
-			return err
+			return reportBatchValidation(report, serial, err)
+		}
+		if report != nil {
+			// The final batch is not fully validated until Close checks its digests.
+			if _, final := v.FinalBatch(); !final {
+				if err := reportBatchValidation(report, serial, nil); err != nil {
+					return err
+				}
+			}
 		}
 		delete(batches, serial)
 		clear(shards)
 		shards = shards[:0]
 	}
 	return ctx.Err()
+}
+
+func reportBatchValidation(w io.Writer, serial uint64, batchErr error) error {
+	if w == nil {
+		return batchErr
+	}
+	status := "ok"
+	if batchErr != nil {
+		status = "failed"
+	}
+	if _, err := fmt.Fprintf(w, "batch %d: %s\n", serial, status); err != nil {
+		return errors.Join(batchErr, fmt.Errorf("write batch %d validation result: %w", serial, err))
+	}
+	return batchErr
+}
+
+func reportFinalValidation(w io.Writer, v glaciate.Validator, finalErr error) error {
+	if w == nil {
+		return finalErr
+	}
+	batch, found := v.FinalBatch()
+	if !found {
+		return finalErr
+	}
+	if err := reportBatchValidation(w, batch.Serial, finalErr); err != nil {
+		return err
+	}
+	if batch.Verified {
+		if _, err := fmt.Fprintf(w, "final BLAKE3: %x\nfinal CRC32C: %08x\n", batch.BLAKE3, batch.CRC32C); err != nil {
+			return fmt.Errorf("write final validation checksums: %w", err)
+		}
+	}
+	return nil
 }
