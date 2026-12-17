@@ -12,7 +12,7 @@ var (
 	flagOutput = &cli.StringFlag{
 		Name:    "output",
 		Aliases: []string{"o"},
-		Usage:   "output `file` (defaults to SOURCE.gla)",
+		Usage:   "output `path` (see command help for defaults)",
 	}
 
 	flagSplit = &cli.FlagBase[uint8, cli.NoConfig, splitValue]{

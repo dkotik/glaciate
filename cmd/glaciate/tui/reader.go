@@ -33,8 +33,9 @@ type Span struct {
 	Count int64
 }
 
-// Record retains the available raw bytes, even when decoding or reading fails.
-// FramingWarning is independent of the shard body's checksum validation.
+// Record wraps a decoded shard and retains the available raw bytes even on failure.
+// Err stores the load-time checksum result or a read/decode error so cached
+// records can be displayed without validating again. FramingWarning is separate.
 type Record struct {
 	Index          int64
 	Offset         int64
@@ -235,6 +236,9 @@ func readRecord(ctx context.Context, r io.ReaderAt, size, index int64, raw []byt
 	record := Record{Index: index, Offset: offset, Raw: raw[:n:n]}
 	for shard, err := range glaciate.EachShard(ctx, bytes.NewReader(record.Raw)) {
 		record.Shard, record.Err = shard, err
+		if err == nil {
+			record.Err = shard.Validate()
+		}
 		break
 	}
 	if n < glaciate.ShardLength && record.Err == nil {

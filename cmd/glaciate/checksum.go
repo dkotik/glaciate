@@ -39,6 +39,9 @@ func checksumFile(ctx context.Context, path string) (checksum uint32, err error)
 		if err != nil {
 			return 0, err
 		}
+		if err := shard.Validate(); err != nil {
+			return 0, err
+		}
 		checksum = shard.FileChecksum
 		found = true
 	}

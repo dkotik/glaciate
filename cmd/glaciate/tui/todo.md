@@ -9,9 +9,9 @@ encoding, and restoration in one initial interface.
   default inflation and `checksum` behavior are unchanged.
 - `cmd/glaciate/inflate.go` writes interleaved shards and can split them between
   files. Physical file position therefore differs from logical batch order.
-- `glaciate.EachShard` reads 4096-byte records, decodes metadata, and invokes
-  `Shard.Validate`. It returns the decoded shard with a checksum error, but
-  returns an empty shard for an incomplete record, and stops after either error.
+- `glaciate.EachShard` reads and decodes 4096-byte records without checking
+  their checksums. The inspector calls `Shard.Validate` once when loading a
+  decoded shard and caches the result with the record.
 - `Shard.Validate` covers data, shard serial, batch serial, and final file CRC32C.
   It does not include telomeres or the stored shard checksum itself.
 - `ShardLengthError` and `ShardChecksumError` already provide structured,
@@ -209,8 +209,8 @@ indexes, page indexes, and totals. Do not convert these totals to `int`.
    plus any actual trailing partial slot. Never read an extra record to detect
    EOF: derive the page boundary from file metadata and handle short reads.
 4. For each slot, call `EachShard(requestCtx, bytes.NewReader(slot))`, taking
-   only its first result. This uses the existing decoder and validator without
-   allowing an invalid slot to prevent inspection of later slots.
+   only its first result. If decoding succeeds, call `Shard.Validate` once and
+   save its result in the wrapping record. Rendering uses that saved result.
 5. Record the decoded shard, validation error, physical offset, and available
    raw bytes. A checksum error still has useful decoded fields. A truncated
    slot has raw bytes and a length error, but no trustworthy decoded metadata.
@@ -222,9 +222,9 @@ indexes, page indexes, and totals. Do not convert these totals to `int`.
    starts commands. Load another range only when an `Update` message makes
    uncached records necessary for the current visible page.
 
-A one-slot reader is intentional: running one `EachShard` invocation over a
-whole page would stop on the first corrupt record. No core iterator behavior
-needs to change for the inspector.
+Reading one slot at a time keeps raw bytes, decoded metadata, and diagnostics
+associated with their physical offset. A checksum failure does not prevent
+inspection of later slots.
 
 Represent validation failures as row data, not command-fatal failures. Opening,
 permission, or unrelated read errors are page failures. Preserve any short read

@@ -21,9 +21,10 @@ import (
 
 func main() {
 	app := &cli.Command{
-		Name:      "glaciate",
-		Usage:     "protect files from partial loss or corruption",
-		ArgsUsage: "[...FILES]",
+		Name:        "glaciate",
+		Usage:       "protect files from partial loss or corruption",
+		Description: "By default, encoding writes SOURCE.gla next to the source.",
+		ArgsUsage:   "[...FILES]",
 		Flags: []cli.Flag{
 			flagOutput,
 			flagRedundancy,
@@ -37,13 +38,11 @@ func main() {
 				Action:    cmdInspect,
 			},
 			{
-				Name:      "restore",
-				Usage:     "recover original files from shards kept in source files",
-				ArgsUsage: "[...FILES]",
-				Flags: []cli.Flag{
-					flagOutput,
-				},
-				// Action:    commandRestore,
+				Name:        "restore",
+				Usage:       "recover one original file from encoded files or extracted shards",
+				Description: "Pass shards from one original. Without --output, remove the .gla and any .NofM suffixes from the first input's name, or append .restored to other names. Existing files are not overwritten.",
+				ArgsUsage:   "[...FILES]",
+				Action:      cmdRestore,
 			},
 			{
 				Name:        "extract",

@@ -47,13 +47,13 @@ glaciate inflate --help
 
 ## Restore
 
-Pass the available protected files to Glaciate:
+Pass the available protected files for one original to Glaciate:
 
 ```sh
-glaciate restore *.gla
+glaciate restore --output recovered backup.*of*.gla
 ```
 
-Glaciate scans the supplied files for shards and uses the usable shards to reconstruct the original content.
+Glaciate reads aligned shards from the supplied files (or individual `.glashard` files produced by `extract`) and uses valid shards to reconstruct the original content. It checks the restored file against the stored file CRC32C. If `--output` is omitted, the destination is derived from the first input's name. Existing files are not overwritten.
 
 ## Understand recovery limits
 

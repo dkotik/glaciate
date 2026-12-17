@@ -61,8 +61,8 @@ func EncodeShardSerial(i uint8) []byte {
 	return []byte{i}
 }
 
-// EachShard reads fixed-size encoded shards and validates their body checksums.
-// Telomeres and the stored shard checksum are excluded from checksum coverage.
+// EachShard reads and decodes fixed-size encoded shards without validating their
+// checksums. Call Shard.Validate on a decoded shard to verify its checksum.
 func EachShard(
 	ctx context.Context,
 	r io.Reader,
@@ -99,10 +99,7 @@ func EachShard(
 			for _, b := range body[serialStart:fileChecksumStart] {
 				shard.BatchSerial = shard.BatchSerial<<8 | uint64(b)
 			}
-			if err := shard.Validate(); err != nil {
-				yield(shard, err)
-				return
-			}
+
 			if !yield(shard, nil) {
 				return
 			}
@@ -112,8 +109,8 @@ func EachShard(
 
 // IsShard reports whether r begins with a valid shard, consuming only that shard.
 // func IsShard(ctx context.Context, r io.Reader) bool {
-// 	for _, err := range EachShard(ctx, r) {
-// 		return err == nil
+// 	for shard, err := range EachShard(ctx, r) {
+// 		return err == nil && shard.Validate() == nil
 // 	}
 // 	return false
 // }

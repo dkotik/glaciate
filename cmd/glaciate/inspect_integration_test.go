@@ -171,7 +171,7 @@ func TestInspectFinalizedEncodingIntegration(t *testing.T) {
 					seen[identity] = true
 				}
 
-				model := tui.NewModel(ctx, []string{path})
+				model := tui.New(ctx, []string{path})
 				t.Cleanup(func() {
 					if err := model.Close(); err != nil {
 						t.Error(err)

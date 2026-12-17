@@ -116,58 +116,39 @@ func TestEachShard(t *testing.T) {
 	}
 }
 
-func TestEachShardValidationErrors(t *testing.T) {
+func TestEachShardLengthErrors(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name       string
 		length     int
-		corrupt    int
 		validFirst bool
 	}{
-		{name: "partial prefix", length: 1, corrupt: -1},
-		{name: "missing suffix byte", length: ShardLength - 1, corrupt: -1},
-		{name: "truncated later shard", length: 77, corrupt: -1, validFirst: true},
-		{name: "extra trailing byte", length: 1, corrupt: -1, validFirst: true},
-		{name: "data corruption", length: ShardLength, corrupt: ShardTelomeresLength},
-		{name: "shard serial corruption", length: ShardLength, corrupt: ShardTelomeresLength + ShardDataLength},
-		{name: "batch serial corruption", length: ShardLength, corrupt: ShardTelomeresLength + ShardDataLength + 1},
-		{name: "file checksum corruption", length: ShardLength, corrupt: ShardLength - ShardTelomeresLength - 2*ChecksumLength},
-		{name: "stored checksum corruption", length: ShardLength, corrupt: ShardLength - ShardTelomeresLength - ChecksumLength},
+		{name: "partial prefix", length: 1},
+		{name: "missing suffix byte", length: ShardLength - 1},
+		{name: "truncated later shard", length: 77, validFirst: true},
+		{name: "extra trailing byte", length: 1, validFirst: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			encoded := encodedTestShard(3, 42)[:tt.length]
-			if tt.corrupt >= 0 {
-				encoded[tt.corrupt] ^= 1
-			}
+
 			if tt.validFirst {
 				encoded = append(encodedTestShard(0, 0), encoded...)
 			}
 			valid, failures := 0, 0
-			for shard, err := range EachShard(t.Context(), bytes.NewReader(encoded)) {
+			for _, err := range EachShard(t.Context(), bytes.NewReader(encoded)) {
 				if err == nil {
 					valid++
 					continue
 				}
 				failures++
-				if tt.corrupt < 0 {
-					var lengthErr *ShardLengthError
-					if !errors.As(err, &lengthErr) {
-						t.Fatalf("error = %v, want ShardLengthError", err)
-					}
-					if lengthErr.Actual != tt.length || lengthErr.Expected != ShardLength {
-						t.Errorf("length error = %+v", lengthErr)
-					}
-				} else {
-					var checksumErr *ShardChecksumError
-					if !errors.As(err, &checksumErr) {
-						t.Fatalf("error = %v, want ShardChecksumError", err)
-					}
-					body := encoded[ShardTelomeresLength : ShardLength-ShardTelomeresLength]
-					if checksumErr.Actual != crc32.Checksum(body[:len(body)-ChecksumLength], castagnoliTable) || checksumErr.Expected != shard.Checksum || checksumErr.BatchSerial != shard.BatchSerial || checksumErr.ShardSerial != shard.ShardSerial {
-						t.Errorf("checksum error fields differ from decoded shard: %+v", checksumErr)
-					}
+				var lengthErr *ShardLengthError
+				if !errors.As(err, &lengthErr) {
+					t.Fatalf("error = %v, want ShardLengthError", err)
+				}
+				if lengthErr.Actual != tt.length || lengthErr.Expected != ShardLength {
+					t.Errorf("length error = %+v", lengthErr)
 				}
 			}
 			wantValid := 0
@@ -178,6 +159,36 @@ func TestEachShardValidationErrors(t *testing.T) {
 				t.Errorf("valid=%d failures=%d, want %d and 1", valid, failures, wantValid)
 			}
 		})
+	}
+}
+
+func TestEachShardDecodesPastChecksumMismatch(t *testing.T) {
+	t.Parallel()
+
+	encoded := encodedTestShard(0, 42)
+	encoded[ShardTelomeresLength] ^= 1
+	encoded = append(encoded, encodedTestShard(1, 42)...)
+	count := 0
+	for shard, err := range EachShard(t.Context(), bytes.NewReader(encoded)) {
+		if err != nil {
+			t.Fatalf("decode shard %d: %v", count, err)
+		}
+		if int(shard.ShardSerial) != count {
+			t.Fatalf("decoded serial = %d, want %d", shard.ShardSerial, count)
+		}
+		validationErr := shard.Validate()
+		if count == 0 {
+			var checksumErr *ShardChecksumError
+			if !errors.As(validationErr, &checksumErr) {
+				t.Fatalf("Validate() = %v, want ShardChecksumError", validationErr)
+			}
+		} else if validationErr != nil {
+			t.Fatal(validationErr)
+		}
+		count++
+	}
+	if count != 2 {
+		t.Errorf("decoded %d shards, want 2", count)
 	}
 }
 

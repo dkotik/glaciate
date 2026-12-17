@@ -84,15 +84,12 @@ func extract(
 			return fmt.Errorf("read shard %d: %w", index, err)
 		}
 
-		// Validate one record at a time: EachShard stops after a checksum error,
-		// but extraction must preserve damaged shards and continue to the next.
 		for shard, err := range glaciate.EachShard(ctx, bytes.NewReader(raw[:])) {
-			status := "ok"
 			if err != nil {
-				var checksumErr *glaciate.ShardChecksumError
-				if !errors.As(err, &checksumErr) {
-					return err
-				}
+				return err
+			}
+			status := "ok"
+			if err := shard.Validate(); err != nil {
 				status = "damaged"
 			}
 			name := fmt.Sprintf("%08x-%d-%d-%s.glashard", shard.FileChecksum, shard.BatchSerial, shard.ShardSerial, status)

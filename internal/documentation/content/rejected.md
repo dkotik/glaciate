@@ -2,6 +2,8 @@
 title: Rejected Ideas
 ---
 
+- [ ] Explain why we are not using CRC-64 rolling hash or buzhash instead of telomeres? Because rolling hash requires a manifest.
+
 # Rejected Data Preservation Techniques
 
 - CRC-64 rolling hash:

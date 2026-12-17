@@ -120,7 +120,7 @@ func TestProgramLifecycleIntegration(t *testing.T) {
 			output := &programIntegrationOutput{
 				data: make([]byte, 0, programIntegrationOutputLimit), rendered: rendered,
 			}
-			model := NewModel(programCtx, []string{path})
+			model := New(programCtx, []string{path})
 			type loadedPage struct {
 				ctx     context.Context
 				records []Record
