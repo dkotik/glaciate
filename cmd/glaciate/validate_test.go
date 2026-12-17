@@ -149,7 +149,6 @@ func TestCmdValidateRejectsDamagedStream(t *testing.T) {
 	tests := []struct {
 		name       string
 		length     int
-		noParity   bool
 		okBatches  int
 		batchFails bool
 		change     func([]byte) []byte
@@ -170,7 +169,9 @@ func TestCmdValidateRejectsDamagedStream(t *testing.T) {
 			// The final batch occupies a separate interweaving group.
 			return raw[:len(raw)-(glaciate.BatchQuorum+1)*glaciate.ShardLength]
 		}},
-		{name: "final BLAKE3 mismatch with valid shard CRC", length: 23, noParity: true, batchFails: true, want: "final batch 0: cumulative BLAKE3 mismatch", change: func(raw []byte) []byte {
+		{name: "final BLAKE3 mismatch with valid shard CRC", length: 23, batchFails: true, want: "final batch 0: cumulative BLAKE3 mismatch", change: func(raw []byte) []byte {
+			// Drop trailing parity so the forged tag is caught by the cumulative digest check.
+			raw = raw[:glaciate.BatchQuorum*glaciate.ShardLength]
 			body := raw[glaciate.ShardTelomeresLength : glaciate.ShardLength-glaciate.ShardTelomeresLength]
 			body[glaciate.ChecksumLength] ^= 1
 			checksum := glaciate.NewCastagnoliHash()
@@ -185,11 +186,7 @@ func TestCmdValidateRejectsDamagedStream(t *testing.T) {
 			t.Parallel()
 			path := filepath.Join(t.TempDir(), "backup.gla")
 			original := restoreTestData(tt.length)
-			if tt.noParity {
-				validateTestInflate(t, path, original, 1, "0%")
-			} else {
-				writeChecksumFixture(t, path, original)
-			}
+			writeChecksumFixture(t, path, original)
 			raw, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)

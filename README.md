@@ -105,4 +105,4 @@ file fixtures and test reads are limited to 1 MB or less.
   - Used Non-Return-to-Zero encoding with 5-second zeroed intervals: the idea similar to telomeres.
   - “Reed-Solomon with Interleaving” correcting up to 3 defective bytes in a code group, and a loss of up to 450 consecutive bytes. After reading data from tape, the software performed a CRC32 check for errors, operating on every 512-byte block.
 - [akalin/gopar](https://github.com/akalin/gopar): Go implementation of the original Par1 and Par2 formats.
-- [Par3 Specification](https://parchive.github.io/doc/Parity_Volume_Set_Specification_v3.0.html#chunking-and-deduplication): specification doomed by over-engineering for the next generation of **Pararchive**.
+- [Par3 Specification](https://parchive.github.io/doc/Parity_Volume_Set_Specification_v3.0.html#chunking-and-deduplication): a bit over-engineered next generation of **Pararchive**.

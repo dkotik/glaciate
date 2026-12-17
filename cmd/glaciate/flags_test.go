@@ -89,13 +89,17 @@ func TestRedundancyFlag(t *testing.T) {
 		want    uint8
 		wantErr string
 	}{
-		{name: "default", want: 35},
-		{name: "percentage", args: []string{"--redundancy", "80%"}, want: 80},
-		{name: "alias", args: []string{"-r", "50%"}, want: 50},
-		{name: "equals syntax", args: []string{"--redundancy=75%"}, want: 75},
-		{name: "zero", args: []string{"-r", "0%"}, want: 0},
-		{name: "above one hundred", args: []string{"-r", "150%"}, want: 150},
-		{name: "maximum", args: []string{"-r", "255%"}, want: 255},
+		{name: "default", want: 1},
+		{name: "percentage", args: []string{"--redundancy", "80%"}, want: 6},
+		{name: "alias", args: []string{"-r", "50%"}, want: 4},
+		{name: "equals syntax", args: []string{"--redundancy=75%"}, want: 6},
+		{name: "zero still gets one parity shard", args: []string{"-r", "0%"}, want: 1},
+		{name: "one parity shard meets 15 percent", args: []string{"-r", "15%"}, want: 1},
+		{name: "one parity shard falls short of 16 percent", args: []string{"-r", "16%"}, want: 2},
+		{name: "framing and batch tag count toward 58 percent", args: []string{"-r", "58%"}, want: 4},
+		{name: "59 percent requires rounding up", args: []string{"-r", "59%"}, want: 5},
+		{name: "above one hundred", args: []string{"-r", "150%"}, want: 11},
+		{name: "maximum", args: []string{"-r", "255%"}, want: 18},
 		{name: "missing percent", args: []string{"-r", "35"}, wantErr: "redundancy must end with %"},
 		{name: "empty", args: []string{"--redundancy="}, wantErr: "redundancy must end with %"},
 		{name: "missing number", args: []string{"-r", "%"}, wantErr: "whole-number percentage"},
@@ -130,7 +134,7 @@ func TestRedundancyFlag(t *testing.T) {
 				},
 			}
 
-			err := command.Run(context.Background(), append([]string{"test"}, tt.args...))
+			err := command.Run(t.Context(), append([]string{"test"}, tt.args...))
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("Run() error = %v, want error containing %q", err, tt.wantErr)
@@ -153,7 +157,7 @@ func TestRedundancyFlag(t *testing.T) {
 func TestRedundancyFlagDefaultText(t *testing.T) {
 	t.Parallel()
 
-	if got := flagRedundancy.GetValue(); got != "35%" {
-		t.Errorf("default text = %q, want %q", got, "35%")
+	if got := flagRedundancy.GetValue(); got != "15%" {
+		t.Errorf("default text = %q, want %q", got, "15%")
 	}
 }

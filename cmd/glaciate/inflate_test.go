@@ -184,6 +184,7 @@ func TestInflateErrors(t *testing.T) {
 func TestCmdInflate(t *testing.T) {
 	t.Parallel()
 
+	const capacity = glaciate.BatchQuorum*glaciate.ShardDataLength - glaciate.BatchPrefixLength
 	tests := []struct {
 		name     string
 		explicit bool
@@ -198,12 +199,12 @@ func TestCmdInflate(t *testing.T) {
 			t.Parallel()
 			directory := t.TempDir()
 			source := filepath.Join(directory, "source.txt")
-			original := []byte("the source bytes must survive encoding")
+			original := bytes.Repeat([]byte{'a'}, capacity)
 			if err := os.WriteFile(source, original, 0o600); err != nil {
 				t.Fatal(err)
 			}
 			output := source + ".gla"
-			args := []string{"glaciate", "--redundancy", "20%"}
+			args := []string{"glaciate", "--redundancy", "15%"}
 			if tt.explicit {
 				output = filepath.Join(directory, "encoded.gla")
 				args = append(args, "--output", output)
@@ -236,9 +237,12 @@ func TestCmdInflate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// 20% of seven data shards rounds up to two parity shards.
-			if len(encoded) != 9*glaciate.ShardLength {
-				t.Fatalf("encoded length = %d, want %d", len(encoded), 9*glaciate.ShardLength)
+			// One parity shard is sufficient for 15% growth including metadata and framing.
+			if want := (glaciate.BatchQuorum + 1) * glaciate.ShardLength; len(encoded) != want {
+				t.Fatalf("encoded length = %d, want %d", len(encoded), want)
+			}
+			if len(encoded)*100 < len(original)*115 {
+				t.Errorf("encoded %d source bytes into %d bytes, want at least 15%% growth", len(original), len(encoded))
 			}
 			table := crc32.MakeTable(crc32.Castagnoli)
 			wantCRC := crc32.Checksum(original, table)

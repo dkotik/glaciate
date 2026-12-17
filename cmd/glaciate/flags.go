@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dkotik/glaciate"
 	"github.com/urfave/cli/v3"
 )
 
@@ -25,8 +26,8 @@ var (
 	flagRedundancy = &cli.FlagBase[uint8, cli.NoConfig, redundancyValue]{
 		Name:    "redundancy",
 		Aliases: []string{"r"},
-		Value:   35,
-		Usage:   "redundant shards as a whole-number `percentage` of quorum shards, rounded up (requires %)",
+		Value:   15,
+		Usage:   "minimum output growth as a whole-number `percentage` of the source size (requires %, 15% is the minimum)",
 	}
 
 	flagVerbose = &cli.BoolFlag{
@@ -69,16 +70,16 @@ func (v *splitValue) String() string {
 }
 
 type redundancyValue struct {
-	value *uint8
+	percent *uint8
 }
 
-func (redundancyValue) Create(value uint8, destination *uint8, _ cli.NoConfig) cli.Value {
-	*destination = value
-	return &redundancyValue{value: destination}
+func (redundancyValue) Create(percent uint8, destination *uint8, _ cli.NoConfig) cli.Value {
+	*destination = percent
+	return &redundancyValue{percent: destination}
 }
 
-func (redundancyValue) ToString(value uint8) string {
-	return strconv.FormatUint(uint64(value), 10) + "%"
+func (redundancyValue) ToString(percent uint8) string {
+	return strconv.FormatUint(uint64(percent), 10) + "%"
 }
 
 func (v *redundancyValue) Set(input string) error {
@@ -90,14 +91,23 @@ func (v *redundancyValue) Set(input string) error {
 	if err != nil {
 		return fmt.Errorf("redundancy must be a whole-number percentage from 0%% to 255%%: %w", err)
 	}
-	*v.value = uint8(value)
+	*v.percent = uint8(value)
 	return nil
 }
 
+// Get returns the fewest parity shards that reach the requested growth for a
+// full batch. Use the original data capacity so final padding doesn't count
+// toward the target, and the total shard length to include tags and telomeres.
 func (v *redundancyValue) Get() any {
-	return *v.value
+	const (
+		batchDataBytes  = glaciate.BatchQuorum*glaciate.ShardDataLength - glaciate.BatchPrefixLength
+		scaledShardSize = 100 * glaciate.ShardLength
+	)
+	scaledMinimum := batchDataBytes * (100 + int(*v.percent))
+	shards := (scaledMinimum + scaledShardSize - 1) / scaledShardSize
+	return uint8(max(1, shards-glaciate.BatchQuorum))
 }
 
 func (v *redundancyValue) String() string {
-	return v.ToString(*v.value)
+	return v.ToString(*v.percent)
 }

@@ -38,6 +38,12 @@ glaciate inflate --redundancy=80% myfile
 
 Inflating keeps the data and its redundancy in one output file. This is convenient when protecting against partial corruption without managing multiple files.
 
+`--redundancy` sets the minimum growth over the original size, counting the
+batch tag, shard tags, and telomeres across all output files. Glaciate chooses
+the fewest whole parity shards per full batch that meet the target, with at
+least one even at `0%`. Whole shards and final-batch padding can make the
+actual growth larger than requested.
+
 For more control over protection settings, consult the command's help:
 
 ```sh

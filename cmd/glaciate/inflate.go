@@ -58,8 +58,7 @@ func cmdInflate(ctx context.Context, c *cli.Command) (err error) {
 	}
 	ready = true
 
-	percent := int(c.Uint8(flagRedundancy.Name))
-	redundancy := uint8((glaciate.BatchQuorum*percent + 99) / 100)
+	redundancy := c.Uint8(flagRedundancy.Name)
 	return inflate(ctx, glaciate.NewMultiWriter(outputs...), source, redundancy)
 }
 
