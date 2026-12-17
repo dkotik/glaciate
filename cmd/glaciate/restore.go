@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/dkotik/glaciate"
@@ -26,23 +25,22 @@ func cmdRestore(ctx context.Context, c *cli.Command) error {
 	if destination == "" {
 		destination = restoreOutputPath(sources[0])
 	}
-	if err := restoreToFile(ctx, sources, destination); err != nil {
+	paths, err := resolveRestoreSources(ctx, sources)
+	if err != nil {
+		return fmt.Errorf("restore inputs: %w", err)
+	}
+	if err := restoreToFile(ctx, paths, destination); err != nil {
 		return fmt.Errorf("restore %q: %w", destination, err)
 	}
 	return nil
 }
 
 func restoreOutputPath(source string) string {
-	name, encoded := strings.CutSuffix(filepath.Base(source), ".gla")
+	base := filepath.Base(source)
+	name, encoded := strings.CutSuffix(base, ".gla")
 	if encoded {
-		suffix := filepath.Ext(name)
-		part, count, split := strings.Cut(strings.TrimPrefix(suffix, "."), "of")
-		if split {
-			i, iErr := strconv.ParseUint(part, 10, 8)
-			n, nErr := strconv.ParseUint(count, 10, 8)
-			if iErr == nil && nErr == nil && n > 1 && i > 0 && i <= n {
-				name = strings.TrimSuffix(name, suffix)
-			}
+		if group, _, split := parseRestoreSplitName(base); split {
+			name = strings.TrimSuffix(group.prefix+group.suffix, ".gla")
 		}
 		if name != "" && name != "." && name != ".." {
 			return filepath.Join(filepath.Dir(source), name)

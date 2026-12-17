@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
+	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,6 +98,42 @@ func TestCmdChecksum(t *testing.T) {
 	}
 }
 
+func TestCmdChecksumRaw(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		size int
+	}{
+		{name: "empty input"},
+		{name: "shorter than one shard", size: 13},
+		{name: "full records below the probe limit", size: 3 * glaciate.ShardLength},
+		{name: "partial record below the probe limit", size: 3*glaciate.ShardLength + 17},
+		{name: "exactly the probe limit", size: 8 * glaciate.ShardLength},
+		{name: "bytes beyond the probe limit", size: 10*glaciate.ShardLength + 17},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			data := make([]byte, tt.size)
+			for i := range data {
+				data[i] = byte(i ^ i>>8)
+			}
+			path := filepath.Join(t.TempDir(), "raw.gla")
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var output bytes.Buffer
+			if err := runChecksumCommand(t.Context(), &output, path); err != nil {
+				t.Fatal(err)
+			}
+			sum := crc32.Checksum(data, crc32.MakeTable(crc32.Castagnoli))
+			if want := fmt.Sprintf("%08x  %s\n", sum, path); output.String() != want {
+				t.Errorf("output = %q, want %q", output.String(), want)
+			}
+		})
+	}
+}
+
 func TestCmdChecksumSplit(t *testing.T) {
 	t.Parallel()
 
@@ -157,24 +195,11 @@ func TestCmdChecksumErrors(t *testing.T) {
 		wantErr    error
 		wantLength int
 	}{
-		{name: "empty encoded file", mutate: func([]byte) []byte { return nil }, wantLength: 0},
-		{name: "partial first shard", mutate: func(data []byte) []byte { return data[:13] }, wantLength: 13},
-		{name: "truncated last shard", mutate: func(data []byte) []byte { return data[:len(data)-1] }, wantLength: glaciate.ShardLength - 1},
-		{name: "corrupt first shard", mutate: func(data []byte) []byte {
-			data[glaciate.ShardTelomeresLength] ^= 1
-			return data
-		}, wantLength: -1},
-		{name: "corrupt last shard", mutate: func(data []byte) []byte {
-			data[len(data)-glaciate.ShardLength+glaciate.ShardTelomeresLength] ^= 1
-			return data
-		}, wantLength: -1},
 
+		{name: "truncated last shard", mutate: func(data []byte) []byte { return data[:len(data)-1] }, wantLength: glaciate.ShardLength - 1},
 		{name: "missing file", missing: true, wantErr: os.ErrNotExist, wantLength: -1},
 		{name: "canceled", cancel: true, wantErr: context.Canceled, wantLength: -1},
-		{name: "valid file before invalid file", validFirst: true, mutate: func(data []byte) []byte {
-			data[len(data)-glaciate.ShardLength+glaciate.ShardTelomeresLength] ^= 1
-			return data
-		}, wantLength: -1},
+		{name: "valid file before truncated file", validFirst: true, mutate: func(data []byte) []byte { return data[:len(data)-1] }, wantLength: glaciate.ShardLength - 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -210,7 +235,7 @@ func TestCmdChecksumErrors(t *testing.T) {
 			var output bytes.Buffer
 			err := runChecksumCommand(ctx, &output, paths...)
 			if err == nil {
-				t.Fatal("Run() succeeded, want validation error")
+				t.Fatal("Run() succeeded, want input error")
 			}
 			if !strings.Contains(err.Error(), path) {
 				t.Errorf("error %q does not include path %q", err, path)
@@ -229,6 +254,155 @@ func TestCmdChecksumErrors(t *testing.T) {
 			}
 			if got := output.String(); got != wantOutput {
 				t.Errorf("output = %q, want %q", got, wantOutput)
+			}
+		})
+	}
+}
+
+type checksumLogHandler struct {
+	slog.Handler
+	capture func(context.Context, slog.Record)
+}
+
+func (h checksumLogHandler) Handle(ctx context.Context, record slog.Record) error {
+	h.capture(ctx, record)
+	return nil
+}
+
+func TestCmdChecksumInvalidShards(t *testing.T) {
+	// Run serially because slog's default logger is process-wide.
+	const shardCount = glaciate.BatchQuorum + 1
+	all := make([]int, shardCount)
+	for i := range all {
+		all[i] = i
+	}
+	for _, tt := range []struct {
+		name        string
+		invalid     []int
+		appendShard bool
+		wantRaw     bool
+	}{
+		{name: "invalid first shard", invalid: []int{0}},
+		{name: "invalid middle and final shards", invalid: []int{2, shardCount - 1}},
+		{name: "first valid shard at the probe limit", invalid: []int{0, 1, 2, 3, 4, 5, 6, 8}, appendShard: true},
+		{name: "no valid shards in the probe", invalid: all, wantRaw: true},
+		{name: "a valid ninth shard does not extend the probe", invalid: all, appendShard: true, wantRaw: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "damaged.gla")
+			original := []byte("original source")
+			writeChecksumFixture(t, path, original)
+			later := filepath.Join(dir, "valid.gla")
+			writeChecksumFixture(t, later, nil)
+			encoded, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.appendShard {
+				encoded = append(encoded, encoded[:glaciate.ShardLength]...)
+			}
+			const fileCRCOffset = glaciate.ShardLength - glaciate.ShardTelomeresLength - 2*glaciate.ChecksumLength
+			for _, i := range tt.invalid {
+				encoded[i*glaciate.ShardLength+fileCRCOffset] ^= 1
+			}
+			if err := os.WriteFile(path, encoded, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			type requestKey struct{}
+			ctx := context.WithValue(t.Context(), requestKey{}, path)
+			var records []slog.Record
+			previous, logWriter, logFlags := slog.Default(), log.Writer(), log.Flags()
+			slog.SetDefault(slog.New(checksumLogHandler{
+				Handler: slog.NewTextHandler(io.Discard, nil),
+				capture: func(ctx context.Context, record slog.Record) {
+					if ctx.Value(requestKey{}) != path {
+						t.Error("log record did not receive the command context")
+					}
+					records = append(records, record.Clone())
+				},
+			}))
+			t.Cleanup(func() {
+				slog.SetDefault(previous)
+				log.SetOutput(logWriter)
+				log.SetFlags(logFlags)
+			})
+
+			var output bytes.Buffer
+			if err := runChecksumCommand(ctx, &output, path, later); err != nil {
+				t.Fatal(err)
+			}
+			data, wantLogged := original, tt.invalid
+			if tt.wantRaw {
+				data, wantLogged = encoded, nil
+			}
+			checksum := crc32.Checksum(data, crc32.MakeTable(crc32.Castagnoli))
+			if want := fmt.Sprintf("%08x  %s\n00000000  %s\n", checksum, path, later); output.String() != want {
+				t.Errorf("output = %q, want %q", output.String(), want)
+			}
+			if len(records) != len(wantLogged) {
+				t.Fatalf("logged %d records, want %d", len(records), len(wantLogged))
+			}
+			for i, record := range records {
+				attrs := make(map[string]any)
+				record.Attrs(func(a slog.Attr) bool {
+					attrs[a.Key] = a.Value.Any()
+					return true
+				})
+				index := wantLogged[i]
+				serial := uint8(index % shardCount)
+				validationErr, ok := attrs["error"].(*glaciate.ShardChecksumError)
+				if record.Level != slog.LevelError || attrs["path"] != path || attrs["byte_offset"] != int64(index)*glaciate.ShardLength ||
+					attrs["batch_serial"] != uint64(0) || attrs["shard_serial"] != uint64(serial) || !ok || validationErr.ShardSerial != serial {
+					t.Errorf("log for shard %d: level = %s, attributes = %v", index, record.Level, attrs)
+				}
+			}
+		})
+	}
+}
+
+type checksumTestReader func([]byte) (int, error)
+
+func (r checksumTestReader) Read(p []byte) (int, error) { return r(p) }
+
+func TestChecksumSourceReadErrors(t *testing.T) {
+	t.Parallel()
+
+	failure := errors.New("read failed")
+	for _, tt := range []struct {
+		name   string
+		size   int
+		cancel bool
+	}{
+		{name: "read error during probe", size: 13},
+		{name: "read error in raw remainder", size: 8*glaciate.ShardLength + 13},
+		{name: "cancellation before reading raw remainder", size: 8 * glaciate.ShardLength, cancel: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			data := bytes.NewReader(make([]byte, tt.size))
+			reader := checksumTestReader(func(p []byte) (int, error) {
+				if ctx.Err() != nil {
+					t.Error("read continued after cancellation")
+				}
+				n, err := data.Read(p)
+				if tt.cancel && data.Len() == 0 {
+					cancel()
+				}
+				if err == io.EOF {
+					return n, failure
+				}
+				return n, err
+			})
+			want := failure
+			if tt.cancel {
+				want = context.Canceled
+			}
+			if _, err := checksumSource(ctx, "input", reader); !errors.Is(err, want) {
+				t.Fatalf("checksumSource() error = %v, want %v", err, want)
 			}
 		})
 	}

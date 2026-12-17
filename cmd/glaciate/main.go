@@ -40,7 +40,7 @@ func main() {
 			{
 				Name:        "restore",
 				Usage:       "recover one original file from encoded files or extracted shards",
-				Description: "Pass shards from one original. Without --output, remove the .gla and any .NofM suffixes from the first input's name, or append .restored to other names. Existing files are not overwritten.",
+				Description: "Pass shards from one original. Naming a split part also finds its sibling parts in the same directory. Without --output, strip .gla and the split marker from the first input's name, or append .restored to other names. Existing files are not overwritten.",
 				ArgsUsage:   "[...FILES]",
 				Action:      cmdRestore,
 			},
@@ -52,11 +52,12 @@ func main() {
 				Action:      cmdExtract,
 			},
 			{
-				Name:      "checksum",
-				Usage:     "validate and output a Castagnoli check sum for each source file",
-				ArgsUsage: "[...FILES]",
-				Flags:     []cli.Flag{},
-				Action:    cmdChecksum,
+				Name:        "checksum",
+				Usage:       "print a CRC32C for raw or Glaciate files",
+				Description: "Probe the first eight shard-sized records. If any shard validates, print the stored file CRC32C and log invalid shards. Otherwise checksum the input bytes directly.",
+				ArgsUsage:   "[...FILES]",
+				Flags:       []cli.Flag{},
+				Action:      cmdChecksum,
 			},
 			{
 				Name:  "version",

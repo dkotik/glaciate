@@ -99,10 +99,12 @@ func TestCmdRestoreMultipleSources(t *testing.T) {
 	for _, tt := range []struct {
 		name      string
 		split     int
+		discover  bool
 		omitFirst bool
 	}{
 		{name: "split parts out of order", split: 3},
-		{name: "recover shard zero when its split part is missing", split: 9, omitFirst: true},
+		{name: "discover all siblings from one part", split: 3, discover: true},
+		{name: "discover siblings and recover shard zero when its split part is missing", split: 9, discover: true, omitFirst: true},
 		{name: "unframed shards from extract with explicit output"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -132,9 +134,18 @@ func TestCmdRestoreMultipleSources(t *testing.T) {
 				if err := runSplitInflateCommand(t, input, "--split", strconv.Itoa(tt.split), "--output", encoded); err != nil {
 					t.Fatal(err)
 				}
+				if tt.omitFirst {
+					if err := os.Remove(splitOutputPath(encoded, 1, tt.split)); err != nil {
+						t.Fatal(err)
+					}
+				}
 				for part := tt.split; part > 0; part-- {
-					if part != 1 || !tt.omitFirst {
-						args = append(args, splitOutputPath(encoded, part, tt.split))
+					if part == 1 && tt.omitFirst {
+						continue
+					}
+					args = append(args, splitOutputPath(encoded, part, tt.split))
+					if tt.discover {
+						break
 					}
 				}
 			}
@@ -206,10 +217,12 @@ func TestCmdRestoreRefusesUnsafeOutput(t *testing.T) {
 		name     string
 		existing bool
 		mixed    bool
+		discover bool
 		cancel   bool
 	}{
 		{name: "existing original is not overwritten", existing: true},
 		{name: "shards from different originals are rejected", mixed: true},
+		{name: "a matching sibling from a different original is rejected", mixed: true, discover: true},
 		{name: "canceled", cancel: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -217,12 +230,19 @@ func TestCmdRestoreRefusesUnsafeOutput(t *testing.T) {
 			dir := t.TempDir()
 			output := filepath.Join(dir, "original")
 			input := output + ".gla"
+			if tt.discover {
+				input = splitOutputPath(input, 1, 2)
+			}
 			writeChecksumFixture(t, input, []byte("first source"))
 			paths := []string{input}
 			if tt.mixed {
 				second := filepath.Join(dir, "other.gla")
+				if tt.discover {
+					second = splitOutputPath(output+".gla", 2, 2)
+				} else {
+					paths = append(paths, second)
+				}
 				writeChecksumFixture(t, second, []byte("different source"))
-				paths = append(paths, second)
 			}
 			original := []byte("existing bytes")
 			if tt.existing {

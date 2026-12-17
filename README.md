@@ -16,15 +16,17 @@ glaciate split --redundancy=80% myfile
 # Inflate a file by keeping all the shards together:
 glaciate inflate --redundancy=80% myfile
 
-# Restore one original from its encoded file or split parts:
-glaciate restore --output recovered backup.*of*.gla
+# Restore one original by naming any available split part:
+glaciate restore --output recovered backup.2of3.gla
 ```
 
-Pass only shards from the same original. Restore also accepts the `.glashard`
-files produced by `extract`. Without `--output`, it removes `.gla` and any
-`.NofM` split suffix from the first input's name, or appends `.restored` to
-other names. It never overwrites an existing file, and it checks the restored
-file against the stored file CRC32C before reporting success.
+Pass only shards from the same original. For a split input, restore looks for
+matching regular files in the same directory and reads those parts in numeric
+order. Name symlinks or parts in other directories explicitly. Restore also
+accepts `.glashard` files produced by `extract`. Without `--output`, it
+removes `.gla` and the split marker from the first input's name, or appends
+`.restored` to other names. It never overwrites an existing file, and it checks
+the restored file against the stored file CRC32C before reporting success.
 
 ## Why do you need Glaciate?
 
@@ -40,6 +42,7 @@ You need glaciate if you are paranoid regarding the necessity of preserving cert
 ## Development Roadmap
 
 - [ ] Add "repair shard" command that will flip bytes until checksum passes
+- [ ] restore should validate the batch by its own CRC and validate the final rolling CRC and rolling blake3
 - [ ] reedsolomon.NewStream so RAM stays bounded by buffer sizes rather than total dataset size.
 - [ ] releases must be compiled with `-tags=nopshufb` without PSHUF register optimizations, which might be pattented by StreamScale v. Cloudera lawsuit decision.
 - [ ] Add a slower shard iterator that reads by telomeres rather than 4kb chunks; it must be used in `extract` and `restore` commands; in `inspect` command it should be used if there is a string of shards failing iteration - is that occurs seek back to the first failing shard minus 8kb, switch the iterator and keep going
@@ -88,8 +91,11 @@ recursive and skips symlinks.
   validation scan; `?`: help; `q` or Ctrl-C: quit.
 
 The UI requires terminal input and output; inherited `--output` is ignored.
-Use `glaciate checksum FILE...` for scriptable validation. Inspection checks
-individual shard CRC32C values, not whole-file BLAKE3 or recovery completeness.
+Use `glaciate checksum FILE...` to report CRC32C checksums without a terminal
+UI. If any of the first eight shard-sized records validates, it reports the
+stored file CRC32C and logs invalid shards to stderr while scanning. If none
+validates, it checksums the input bytes directly. Inspection checks individual
+shard CRC32C values, not whole-file BLAKE3 or recovery completeness.
 File size and positions use 64-bit arithmetic, and reading/cache memory does not
 scale with the total file size. Large-file I/O has not been exercised: all new
 file fixtures and test reads are limited to 1 MB or less.
