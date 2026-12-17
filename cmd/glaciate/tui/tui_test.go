@@ -81,7 +81,7 @@ func modelTestNew(t *testing.T, sources ...Source) (*Model, *modelTestIO) {
 		}
 		paths[i] = source.Path
 	}
-	m := NewModel(t.Context(), paths)
+	m := New(t.Context(), paths)
 	t.Cleanup(func() {
 		if err := m.Close(); err != nil {
 			t.Errorf("Close() = %v", err)
@@ -301,7 +301,7 @@ func TestModelConstructionAndInit(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			paths, wantPaths := slices.Clone(tt.paths), slices.Clone(tt.paths)
-			m := NewModel(t.Context(), paths)
+			m := New(t.Context(), paths)
 			t.Cleanup(func() { _ = m.Close() })
 			if len(paths) > 0 {
 				paths[0] = "caller-mutated.gla"

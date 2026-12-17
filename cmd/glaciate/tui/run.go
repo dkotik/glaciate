@@ -23,7 +23,7 @@ func runWithIO(ctx context.Context, paths []string, in, out *os.File) (err error
 		return errors.New("inspect requires interactive terminal input and output; use 'glaciate checksum' for scripting")
 	}
 
-	model := NewModel(ctx, paths)
+	model := New(ctx, paths)
 	defer func() { err = errors.Join(err, model.Close()) }()
 
 	_, err = tea.NewProgram(model,

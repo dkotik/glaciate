@@ -108,9 +108,9 @@ type Model struct {
 	scan      scanState
 }
 
-// NewModel constructs an inspector without doing any I/O. Init discovers only
+// New constructs an inspector without doing any I/O. Init discovers only
 // metadata; shard reads wait for a usable viewport and are emitted by Update.
-func NewModel(ctx context.Context, paths []string) *Model {
+func New(ctx context.Context, paths []string) *Model {
 	ctx, cancel := context.WithCancel(ctx)
 	return &Model{
 		ctx: ctx, cancel: cancel, scope: &commandScope{},

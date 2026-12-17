@@ -46,6 +46,13 @@ func main() {
 				// Action:    commandRestore,
 			},
 			{
+				Name:        "extract",
+				Usage:       "split files into component shards for forensic analysis",
+				Description: "Create a SOURCE.shards directory next to each source, or under the directory supplied with --output. Existing destinations are not overwritten.",
+				ArgsUsage:   "[...FILES]",
+				Action:      cmdExtract,
+			},
+			{
 				Name:      "checksum",
 				Usage:     "validate and output a Castagnoli check sum for each source file",
 				ArgsUsage: "[...FILES]",
