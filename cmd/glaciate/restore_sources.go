@@ -46,6 +46,10 @@ type restoreSplitGroup struct {
 }
 
 func resolveRestoreSources(ctx context.Context, args []string) ([]string, error) {
+	return resolveShardSources(ctx, args, false)
+}
+
+func resolveShardSources(ctx context.Context, args []string, requireAllParts bool) ([]string, error) {
 	type source struct {
 		path  string
 		group *restoreSplitGroup
@@ -98,6 +102,11 @@ func resolveRestoreSources(ctx context.Context, args []string) ([]string, error)
 		parts, err := src.group.orderedPaths(ctx)
 		if err != nil {
 			return nil, err
+		}
+		key := src.group.key
+		if requireAllParts && uint64(len(parts)) < key.name.count {
+			name := filepath.Join(key.directory, key.name.prefix+key.name.suffix)
+			return nil, fmt.Errorf("incomplete split set for %q: found %d of %d parts", name, len(parts), key.name.count)
 		}
 		paths = append(paths, parts...)
 	}

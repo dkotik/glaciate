@@ -63,52 +63,17 @@ func restoreToFile(ctx context.Context, sources []string, destination string) (e
 	return restore(ctx, output, sources)
 }
 
-type restoreSource struct {
-	path     string
-	bodyOnly bool
-}
-
-func (s restoreSource) framed(r io.Reader) io.Reader {
-	if !s.bodyOnly {
-		return r
-	}
-	return io.MultiReader(strings.NewReader(glaciate.ShardTelomeres), r, strings.NewReader(glaciate.ShardTelomeres))
-}
-
-type restoreLocation struct {
-	source *restoreSource
-	offset int64
-}
-
 type restoreIndex struct {
-	batches  map[uint64][]restoreLocation
+	batches  map[uint64][]shardLocation
 	checksum uint32
 }
 
-func (idx *restoreIndex) scan(ctx context.Context, path string) (err error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("source is not a regular file")
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, file.Close()) }()
-
-	source := &restoreSource{
-		path:     path,
-		bodyOnly: filepath.Ext(path) == ".glashard" && info.Size() == int64(glaciate.ShardBodyLength),
-	}
-	var offset int64
-	for shard, err := range glaciate.EachShard(ctx, source.framed(file)) {
+func (idx *restoreIndex) scan(ctx context.Context, path string) error {
+	return scanShardFile(ctx, path, func(loc shardLocation, shard glaciate.Shard, err error) error {
 		if err != nil {
 			var lengthErr *glaciate.ShardLengthError
 			if errors.As(err, &lengthErr) {
-				break // A truncated tail cannot supply a shard, but other sources can.
+				return nil // A truncated tail cannot supply a shard, but other sources can.
 			}
 			return err
 		}
@@ -116,30 +81,17 @@ func (idx *restoreIndex) scan(ctx context.Context, path string) (err error) {
 			if len(idx.batches) == 0 {
 				idx.checksum = shard.FileChecksum
 			} else if idx.checksum != shard.FileChecksum {
-				return fmt.Errorf("shard at byte %d has file CRC32C %08x, want %08x: supply shards from one original", offset, shard.FileChecksum, idx.checksum)
+				return fmt.Errorf("shard at byte %d has file CRC32C %08x, want %08x: supply shards from one original", loc.offset, shard.FileChecksum, idx.checksum)
 			}
-			idx.batches[shard.BatchSerial] = append(idx.batches[shard.BatchSerial], restoreLocation{source: source, offset: offset})
+			idx.batches[shard.BatchSerial] = append(idx.batches[shard.BatchSerial], loc)
 		}
-		offset += glaciate.ShardLength
-	}
-	return ctx.Err()
-}
-
-func (loc restoreLocation) read(ctx context.Context, file *os.File) (glaciate.Shard, error) {
-	size := int64(glaciate.ShardLength)
-	if loc.source.bodyOnly {
-		size = int64(glaciate.ShardBodyLength)
-	}
-	r := loc.source.framed(io.NewSectionReader(file, loc.offset, size))
-	for shard, err := range glaciate.EachShard(ctx, r) {
-		return shard, err
-	}
-	return glaciate.Shard{}, io.ErrUnexpectedEOF
+		return nil
+	})
 }
 
 func restore(ctx context.Context, w io.Writer, sources []string) (err error) {
 	// Index offsets rather than keeping the entire encoded payload in memory.
-	index := restoreIndex{batches: make(map[uint64][]restoreLocation)}
+	index := restoreIndex{batches: make(map[uint64][]shardLocation)}
 	for _, path := range sources {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -152,12 +104,8 @@ func restore(ctx context.Context, w io.Writer, sources []string) (err error) {
 		return fmt.Errorf("no checksum-valid shards found")
 	}
 
-	var file *os.File
-	defer func() {
-		if file != nil {
-			err = errors.Join(err, file.Close())
-		}
-	}()
+	var reader shardFileReader
+	defer func() { err = errors.Join(err, reader.close()) }()
 	checksum := glaciate.NewCastagnoliHash()
 	output := io.MultiWriter(w, checksum)
 	var shards []glaciate.Shard
@@ -171,22 +119,9 @@ func restore(ctx context.Context, w io.Writer, sources []string) (err error) {
 			return fmt.Errorf("missing batch %d", serial)
 		}
 		for _, loc := range locations {
-			if file == nil || file.Name() != loc.source.path {
-				if file != nil {
-					closeErr := file.Close()
-					file = nil
-					if closeErr != nil {
-						return closeErr
-					}
-				}
-				file, err = os.Open(loc.source.path)
-				if err != nil {
-					return err
-				}
-			}
-			shard, err := loc.read(ctx, file)
+			shard, err := reader.read(ctx, loc)
 			if err != nil {
-				return fmt.Errorf("read %q at byte %d: %w", loc.source.path, loc.offset, err)
+				return err
 			}
 			if shard.BatchSerial != serial || shard.FileChecksum != index.checksum {
 				return fmt.Errorf("%q changed during restoration at byte %d", loc.source.path, loc.offset)

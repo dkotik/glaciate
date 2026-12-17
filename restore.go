@@ -2,11 +2,8 @@ package glaciate
 
 import (
 	"bytes"
-	"cmp"
-	"encoding/binary"
 	"fmt"
 	"io"
-	"slices"
 
 	"github.com/klauspost/reedsolomon"
 )
@@ -29,21 +26,10 @@ func Restore(
 	if len(interweavedShards) == 0 {
 		return nil, nil
 	}
-	slices.SortFunc(interweavedShards, func(a, b Shard) int {
-		if order := cmp.Compare(a.BatchSerial, b.BatchSerial); order != 0 {
-			return order
-		}
-		return cmp.Compare(a.ShardSerial, b.ShardSerial)
-	})
+	sortShards(interweavedShards)
 
 	serial := interweavedShards[0].BatchSerial
-	end, distinct := 1, 1
-	for end < len(interweavedShards) && interweavedShards[end].BatchSerial == serial {
-		if interweavedShards[end].ShardSerial != interweavedShards[end-1].ShardSerial {
-			distinct++
-		}
-		end++
-	}
+	end, distinct := firstShardBatch(interweavedShards)
 	if distinct < BatchQuorum {
 		return interweavedShards, nil
 	}
@@ -56,14 +42,11 @@ func Restore(
 		return interweavedShards, fmt.Errorf("restore batch %d: %w", serial, err)
 	}
 
-	// Read padding from the validated or reconstructed shard zero. A zero field
-	// marks a non-final batch; one marks a full final batch with no padding.
-	const capacity = BatchQuorum*ShardDataLength - BatchPrefixLength
-	padding := max(0, int(binary.BigEndian.Uint16(data[0][ChecksumLength+HashLength:BatchPrefixLength]))-1)
-	if padding > capacity {
-		return interweavedShards, fmt.Errorf("restore batch %d: padding %d exceeds data capacity %d", serial, padding, capacity)
+	padding, _, err := decodeBatchPadding(data[0])
+	if err != nil {
+		return interweavedShards, fmt.Errorf("restore batch %d: %w", serial, err)
 	}
-	remaining := capacity - padding
+	remaining := batchDataCapacity - padding
 	if remaining > 0 && w == nil {
 		return interweavedShards, io.ErrClosedPipe
 	}

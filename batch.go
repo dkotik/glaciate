@@ -30,14 +30,17 @@ type PrefixedChunk struct {
 	Chunk             []byte
 }
 
-// EachPrefixedChunk chunks a reader into batches of data, prefixed by a checksum, hash, and padding. The checksum is not computed at this stage, because it should cover the redundancy of the batch data and cover the entire batch including the prefix.
+// EachPrefixedChunk chunks a reader into batches of data, prefixed by a checksum,
+// hash, and padding. For each yielded chunk, the caller fills the checksum field
+// with the current rChecksum.Sum32(). Both digests cover only original bytes.
 //
 // The final batch encodes padding+1, including 1 for a full final batch. Empty
 // input produces one final batch containing only padding after the prefix.
 //
 // This operation must be completed sequentially, because the cumulative hash must validate the entire contents of the io.Reader in the correct order.
 //
-// The `rChecksum` is the cumulative checksum for the entire io.Reader as well. It will written into each shard as postscript at the end of writing all the shards.
+// The final batch's cumulative CRC32C is also written into every shard's file
+// checksum field during finalization.
 func EachPrefixedChunk(
 	ctx context.Context,
 	r io.Reader,
@@ -64,10 +67,7 @@ func EachPrefixedChunk(
 			}
 
 			buffer = make([]byte, ShardDataLength*BatchQuorum)
-			n, err = io.ReadAtLeast(
-				reader, buffer[BatchPrefixLength:],
-				ShardDataLength*BatchQuorum-BatchPrefixLength,
-			)
+			n, err = io.ReadAtLeast(reader, buffer[BatchPrefixLength:], batchDataCapacity)
 
 			if err == nil {
 				// Retain lookahead for the next batch while detecting a full final batch.
@@ -78,7 +78,7 @@ func EachPrefixedChunk(
 			case nil:
 				// Full, non-final batch.
 			case io.EOF, io.ErrUnexpectedEOF:
-				padding := ShardDataLength*BatchQuorum - BatchPrefixLength - n + 1
+				padding := batchDataCapacity - n + 1
 				binary.BigEndian.PutUint16(
 					buffer[ChecksumLength+HashLength:],
 					uint16(padding),
