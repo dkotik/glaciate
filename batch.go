@@ -10,6 +10,7 @@ import (
 	"io"
 	"iter"
 
+	"github.com/dkotik/glaciate/internal/batchinput"
 	"github.com/klauspost/reedsolomon"
 	"lukechampine.com/blake3"
 )
@@ -48,50 +49,28 @@ func EachPrefixedChunk(
 ) iter.Seq2[PrefixedChunk, error] {
 	return func(yield func(PrefixedChunk, error) bool) {
 		var (
-			buffer, data   []byte
+			buffer         []byte
 			serial         uint64
-			n              int // bytes read
-			err            error
 			cumulativeHash = blake3.New(HashLength, nil)
 			reader         = bufio.NewReader(r)
 		)
 		for {
-			select {
-			case <-ctx.Done():
-				yield(PrefixedChunk{
-					BatchSerialNumber: serial,
-					Chunk:             buffer,
-				}, ctx.Err())
+			if err := ctx.Err(); err != nil {
+				yield(PrefixedChunk{BatchSerialNumber: serial, Chunk: buffer}, err)
 				return
-			default:
 			}
 
 			buffer = make([]byte, ShardDataLength*BatchQuorum)
-			n, err = io.ReadAtLeast(reader, buffer[BatchPrefixLength:], batchDataCapacity)
-
-			if err == nil {
-				// Retain lookahead for the next batch while detecting a full final batch.
-				_, err = reader.Peek(1)
-			}
-
-			switch err {
-			case nil:
-				// Full, non-final batch.
-			case io.EOF, io.ErrUnexpectedEOF:
-				padding := batchDataCapacity - n + 1
-				binary.BigEndian.PutUint16(
-					buffer[ChecksumLength+HashLength:],
-					uint16(padding),
-				)
-			default: // read failed
-				yield(PrefixedChunk{
-					BatchSerialNumber: serial,
-					Chunk:             buffer,
-				}, err)
+			n, final, err := batchinput.Read(ctx, reader, buffer[BatchPrefixLength:])
+			if err != nil {
+				yield(PrefixedChunk{BatchSerialNumber: serial, Chunk: buffer}, err)
 				return
 			}
+			if final {
+				binary.BigEndian.PutUint16(buffer[ChecksumLength+HashLength:], uint16(batchDataCapacity-n+1))
+			}
 
-			data = buffer[BatchPrefixLength : BatchPrefixLength+n]
+			data := buffer[BatchPrefixLength : BatchPrefixLength+n]
 			_, _ = cumulativeHash.Write(data)
 			_ = copy(buffer[ChecksumLength:ChecksumLength+HashLength], cumulativeHash.Sum(nil))
 			_, _ = rChecksum.Write(data)
@@ -99,10 +78,7 @@ func EachPrefixedChunk(
 			if !yield(PrefixedChunk{
 				BatchSerialNumber: serial,
 				Chunk:             buffer,
-			}, nil) {
-				return
-			}
-			if err != nil {
+			}, nil) || final {
 				return
 			}
 			serial++

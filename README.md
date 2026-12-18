@@ -46,24 +46,6 @@ You need glaciate if you are paranoid regarding the necessity of preserving cert
 - [ ] releases must be compiled with `-tags=nopshufb` without PSHUF register optimizations, which might be pattented by StreamScale v. Cloudera lawsuit decision.
 - [ ] Add a slower shard iterator that reads by telomeres rather than 4kb chunks; it must be used in `extract` and `restore` commands; in `inspect` command it should be used if there is a string of shards failing iteration - is that occurs seek back to the first failing shard minus 8kb, switch the iterator and keep going; same for `Validator`
 
-## Shard Format
-
-Glaciate uses a telomere encoder to guard block boundaries. Telomeres are repetitions of ":" padding characters, eleven by default. Occurrences of ":" and "\\" within the block data are escaped using "\\". The telomere encoder helps preserve block boundaries in severely damaged files. Even if some blocks are thrown out of alignment by shortening, they can be isolated from healthy blocks and partially recovered:
-
-| Telomeres | Checksum1 | Checksum2 | Size | Quorum | Order | Batch | Data... | Telomeres |
-|-----------|-----------|-----------|-----------|-----------|-----------|-----------|-----------|-----------|
-| 11 bytes | 4 bytes | 4 bytes | 8 bytes | 1 byte | 1 byte | 2 bytes | ... | 11 bytes |
-
-The checksums are Castognoli's 32-byte circular redundancy codes. The first one validates all the shard data that follows it until the next telomere boundary. The second validates the original source file. It will be the same for all related shards created from the same source file. Likewise, `size` is the size in bytes of the original file.
-
-Quorum is the number of whole shards required for restoring any of the missing ones. Order is the shard position in its batch of shards. Batch is the serial order of batches. The total number of batches is:
-
-```go
-math.Ceil(fileSize / (shardSize * quorum))
-```
-
-All the shard metadata fits in about 20 bytes per shard, yet it allows file restoration from a shuffled set of shards pulled from multiple files, as long as the quorum of each batch is intact. The size field is necessary for calculating the padding bytes that will be dropped from the final batch.
-
 ## Shard Inspection
 
 Open the read-only terminal inspector with encoded files or directories:

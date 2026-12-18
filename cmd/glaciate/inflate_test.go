@@ -40,6 +40,11 @@ func (w *recordingBatchWriter) Close(ctx context.Context) error {
 	return w.closeErr
 }
 
+type inflateTestReadSeeker struct {
+	io.Reader
+	io.Seeker
+}
+
 func TestInflate(t *testing.T) {
 	t.Parallel()
 
@@ -66,9 +71,10 @@ func TestInflate(t *testing.T) {
 			for i := range data {
 				data[i] = byte(i)
 			}
-			var reader io.Reader = bytes.NewReader(data)
+			source := bytes.NewReader(data)
+			var reader io.ReadSeeker = source
 			if tt.fragmented {
-				reader = iotest.OneByteReader(reader)
+				reader = inflateTestReadSeeker{Reader: iotest.OneByteReader(source), Seeker: source}
 			}
 			w := &recordingBatchWriter{}
 			if err := inflate(t.Context(), w, reader, tt.redundancy); err != nil {
@@ -166,9 +172,10 @@ func TestInflateErrors(t *testing.T) {
 				cancel()
 				wantErr = context.Canceled
 			}
-			var reader io.Reader = bytes.NewReader(bytes.Repeat([]byte{'a'}, 20*glaciate.ShardDataLength*glaciate.BatchQuorum))
+			source := bytes.NewReader(bytes.Repeat([]byte{'a'}, 20*inflateBatchCapacity))
+			var reader io.ReadSeeker = source
 			if tt.readErr != nil {
-				reader = iotest.ErrReader(tt.readErr)
+				reader = inflateTestReadSeeker{Reader: iotest.ErrReader(tt.readErr), Seeker: source}
 			}
 			w := &recordingBatchWriter{writeErr: tt.writeErr, closeErr: tt.closeErr}
 			if err := inflate(ctx, w, reader, 1); !errors.Is(err, wantErr) {

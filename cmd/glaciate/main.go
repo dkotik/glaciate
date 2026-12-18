@@ -23,8 +23,8 @@ func main() {
 	app := &cli.Command{
 		Name:        "glaciate",
 		Usage:       "protect files from partial loss or corruption",
-		Description: "By default, encoding writes SOURCE.gla next to the source.",
-		ArgsUsage:   "[...FILES]",
+		Description: "By default, encoding writes SOURCE.gla next to the source. Use '-' with --output to encode standard input.",
+		ArgsUsage:   "[SOURCE|-]",
 		Flags: []cli.Flag{
 			flagOutput,
 			flagRedundancy,

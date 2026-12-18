@@ -38,6 +38,16 @@ glaciate inflate --redundancy=80% myfile
 
 Inflating keeps the data and its redundancy in one output file. This is convenient when protecting against partial corruption without managing multiple files.
 
+To encode standard input, name `-` as the source and specify a file destination:
+
+```sh
+producer | glaciate --output archive.gla -- -
+```
+
+Pipes are read as data arrives. Glaciate keeps up to 113,920 bytes of pipe input
+for replay in memory; that is not a limit on the stream size. Standard output
+is not an encoding destination because finalizing shards requires seeking.
+
 `--redundancy` sets the minimum growth over the original size, counting the
 batch tag, shard tags, and telomeres across all output files. Glaciate chooses
 the fewest whole parity shards per full batch that meet the target, with at
